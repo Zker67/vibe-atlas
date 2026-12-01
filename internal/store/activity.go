@@ -55,3 +55,15 @@ func (s *Store) ProjectActivity(orgID, since int64) ([]ProjectActivity, error) {
 	}
 	return out, rows.Err()
 }
+
+// OrgItems returns the items of every project of organization orgID, for
+// 全部项目: doing, then to do, then done, as Items orders them. Their notes
+// are left out, which the page does not show.
+func (s *Store) OrgItems(orgID int64) ([]Item, error) {
+	if _, err := s.Org(orgID); err != nil {
+		return nil, err
+	}
+	return s.queryItems(`SELECT id, project_id, COALESCE(parent_id, 0), COALESCE(module_id, 0), type, status, title, '', deeplink,
+		sort_order, created_at, COALESCE(started_at, 0), COALESCE(done_at, 0), COALESCE(done_with, 0), updated_at
+		FROM items WHERE project_id IN (SELECT id FROM projects WHERE org_id = ?)`+itemOrder, orgID)
+}

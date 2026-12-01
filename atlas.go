@@ -243,7 +243,8 @@ func (a *Atlas) SetProjectDescription(id int64, description string) (store.Proje
 }
 
 // SetProjectStage moves a project to another stage: planning (立项中),
-// developing (开发中), testing (测试中), live (上线中) or finished (完结).
+// developing (开发中), testing (测试中), live (上线中), paused (搁置中) or
+// finished (完结).
 func (a *Atlas) SetProjectStage(id int64, stage store.ProjectStage) (store.Project, error) {
 	return do(a, 0, func(db *store.Store) (store.Project, error) { return db.SetProjectStage(id, stage) })
 }
@@ -257,6 +258,16 @@ func (a *Atlas) ProjectActivity(orgID, since int64) ([]store.ProjectActivity, er
 		return nil, err
 	}
 	return db.ProjectActivity(orgID, since)
+}
+
+// OrgItems returns the items of every project of an organization, for
+// 全部项目: doing, then to do, then done, without their notes.
+func (a *Atlas) OrgItems(orgID int64) ([]store.Item, error) {
+	db, err := a.store()
+	if err != nil {
+		return nil, err
+	}
+	return db.OrgItems(orgID)
 }
 
 // ChooseProjectFolder asks for a folder and binds the project to it, with

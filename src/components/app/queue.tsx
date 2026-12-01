@@ -412,17 +412,20 @@ type Zone = "before" | "after" | "merge" | "inside" | "child";
 
 /**
  * Where a drag would land: on a row, with the status it takes there when
- * that changes; on a section, whose status it takes; or on a module of the
- * sidebar, 0 for 未分类, which it goes to.
+ * that changes; on a section, whose status it takes; on a module of the
+ * sidebar, 0 for 未分类, which it goes to; or on another project of the
+ * sidebar, which it moves to.
  */
 type Drop =
   | { kind: "row"; overId: number; zone: Zone; status: ItemStatus | null; count: number }
   | { kind: "section"; section: ItemStatus; count: number }
-  | { kind: "module"; moduleId: number; count: number };
+  | { kind: "module"; moduleId: number; count: number }
+  | { kind: "project"; projectId: number; count: number };
 
 function sameDrop(a: Drop | null, b: Drop | null): boolean {
   if (!a || !b) return a === b;
   if (a.kind === "module") return b.kind === "module" && a.moduleId === b.moduleId && a.count === b.count;
+  if (a.kind === "project") return b.kind === "project" && a.projectId === b.projectId && a.count === b.count;
   if (a.kind === "section") return b.kind === "section" && a.section === b.section && a.count === b.count;
   if (b.kind !== "row") return false;
   return a.overId === b.overId && a.zone === b.zone && a.status === b.status && a.count === b.count;
@@ -447,6 +450,14 @@ const useDrag = create<{ active: Item | null; group: Item[]; moving: ReadonlySet
  */
 export function useModuleDropOver(moduleId: number): number {
   return useDrag((s) => (s.drop?.kind === "module" && s.drop.moduleId === moduleId ? s.drop.count : 0));
+}
+
+/**
+ * How many items, with those under them, a row of the queue dragged onto
+ * the project of the sidebar would move there; 0 while it is not.
+ */
+export function useProjectDropOver(projectId: number): number {
+  return useDrag((s) => (s.drop?.kind === "project" && s.drop.projectId === projectId ? s.drop.count : 0));
 }
 
 /** What the drop needs to know of a row the queue shows. */
@@ -490,7 +501,8 @@ function sectionDrop(group: Item[], section: ItemStatus): Drop | null {
  * for the section. The bottom of an open parent is the top of
  * its first child. Elsewhere in a section, its title included, the item
  * takes the section's status. On a module of the sidebar, other than its
- * own and its children's, the item goes to that module with them. A group
+ * own and its children's, the item goes to that module with them. On
+ * another project of the sidebar, it moves there with them. A group
  * of several lands the same way, one after the other, but merges with no
  * row.
  */
@@ -504,6 +516,11 @@ const MERGE_EDGE = 0.37;
 
 function dropAt(x: number, y: number, dx: number, map: DropMap, group: Item[], moving: ReadonlySet<number>): Drop | null {
   const hit = document.elementFromPoint(x, y);
+  const project = hit?.closest<HTMLElement>("[data-project-drop]");
+  if (project) {
+    const projectId = Number(project.dataset.projectDrop);
+    return projectId !== useAtlas.getState().projectId ? { kind: "project", projectId, count: moving.size } : null;
+  }
   const target = hit?.closest<HTMLElement>("[data-module-drop]");
   if (target) {
     const moduleId = Number(target.dataset.moduleDrop);
@@ -642,6 +659,8 @@ function QueueDnd({ trees, children }: { trees: TreeRows[][]; children: ReactNod
     const id = item.id;
     if (drop.kind === "module") {
       void dropOnModule(item, group.length, moving, drop.moduleId);
+    } else if (drop.kind === "project") {
+      void moveItemsToProject(group.map((g) => g.id), drop.projectId);
     } else if (drop.kind === "section") {
       // The top-level ones dropped on 待办 go first among the items to do, in
       // their order: before the first one not dragged. One that is first

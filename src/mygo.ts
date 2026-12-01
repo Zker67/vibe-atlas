@@ -420,7 +420,7 @@ export interface ProjectDraft {
  * ProjectStage is how far a project has come. The user moves projects
  * between the stages by hand, in any direction; it holds nothing back.
  */
-export type ProjectStage = "planning" | "developing" | "testing" | "live" | "finished";
+export type ProjectStage = "planning" | "developing" | "testing" | "live" | "paused" | "finished";
 
 /** Reclaim is what the files no text refers to take. */
 export interface Reclaim {
@@ -903,6 +903,11 @@ export const Atlas = {
   /** OpenProjectFolder opens the project's folder in the file manager. */
   openProjectFolder: bind<[number], void>("Atlas.OpenProjectFolder", (id: number) => [id]),
   /**
+   * OrgItems returns the items of every project of an organization, for
+   * 全部项目: doing, then to do, then done, without their notes.
+   */
+  orgItems: bind<[number], Item[]>("Atlas.OrgItems", (orgID: number) => [orgID]),
+  /**
    * Orgs returns every organization: 个人 first, then the others in the order
    * they were added.
    */
@@ -1064,7 +1069,8 @@ export const Atlas = {
   setProjectOrg: bind<[number, number], Project>("Atlas.SetProjectOrg", (id: number, orgID: number) => [id, orgID]),
   /**
    * SetProjectStage moves a project to another stage: planning (立项中),
-   * developing (开发中), testing (测试中), live (上线中) or finished (完结).
+   * developing (开发中), testing (测试中), live (上线中), paused (搁置中) or
+   * finished (完结).
    */
   setProjectStage: bind<[number, ProjectStage], Project>("Atlas.SetProjectStage", (id: number, stage: ProjectStage) => [id, stage]),
   /**

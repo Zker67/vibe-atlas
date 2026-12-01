@@ -11,6 +11,7 @@ import { Scroller } from "@/components/ui/scroller";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ACTIVITY_DAYS, openProject, setView, useAtlas, useOrgProjects } from "@/state/atlas";
 import { askProject } from "@/state/dialogs";
+import { BoardItems } from "./board-items";
 import { OrgIcon, ProjectIcon } from "./entity-icon";
 import { Card, ProgressBar, ProgressBody, percent, total } from "./overview";
 import { StageContextSub } from "./stage";
@@ -50,7 +51,8 @@ function lastDays(done: number[], count: number, now: number): Day[] {
 /**
  * 全部项目: the organization's projects at a glance. How many are at each
  * stage, which a click narrows the page to; their items and what was done
- * of late; then a card for each, by stage, which a click opens.
+ * of late; their items doing, to do or done, by project; then a card for
+ * each, by stage, which a click opens.
  */
 export function ProjectsBoard() {
   const projects = useOrgProjects();
@@ -111,6 +113,7 @@ export function ProjectsBoard() {
               </Card>
               <ActivityCard projects={shown} activityOf={activityOf} ready={!!activity} now={now} />
             </div>
+            <BoardItems projects={shown} />
             <ProjectGroups projects={shown} filter={filter} activityOf={activityOf} now={now} />
           </div>
         </Scroller>
@@ -210,7 +213,7 @@ function StageCard({
             </Tooltip>
           ))}
         </div>
-        <div className="grid grid-cols-5 gap-2 max-md:grid-cols-3">
+        <div className="grid grid-cols-6 gap-2 max-lg:grid-cols-3">
           {stages.map(({ info, list }) => {
             const on = filter === info.value;
             return (

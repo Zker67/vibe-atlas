@@ -12,6 +12,7 @@ var selectChecks = []string{
 	"doneKey", "reopenKey", "stillSelected",
 	"escapeClears", "ctrlASelectsAll", "boxSelects",
 	"dropLine", "groupDrags", "tabIndents", "shiftTabOutdents", "shiftArrow",
+	"projectDropMarks", "projectDropMoves",
 }
 
 // smokeSelect checks selecting several rows of the queue in the main
@@ -21,7 +22,9 @@ var selectChecks = []string{
 // reopens them; Escape selects none, Ctrl+A every row; a box drawn from the
 // blank ground selects the rows it spans; dragging one of the selection
 // moves them all, in their order; Tab puts them a level in, Shift+Tab
-// takes them back; Shift+↓ stretches the selection.
+// takes them back; Shift+↓ stretches the selection. A row dragged onto
+// another project of the sidebar marks it 移入, then moves there with the
+// row under it.
 func (a *app) smokeSelect(main *mygo.Window) (map[string]any, error) {
 	result, err := mygo.EvalAs[map[string]any](main.Page(), `
 		const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -143,6 +146,33 @@ func (a *app) smokeSelect(main *mygo.Window) (map[string]any, error) {
 		key("ArrowDown", { shiftKey: true });
 		out.shiftArrow = await until(() => listed() === want("乙条", "丙条"));
 		key("Escape");
+
+		// 丁条 and the row under it, dragged onto another project of the sidebar, move there.
+		const other = await mygo.call("Atlas.CreateProject", "冒烟拖入项目");
+		const ding = await add("丁条");
+		await add("丁的子条", ding.id);
+		const target = () => document.querySelector('[data-project-drop="' + other.id + '"]');
+		await until(() => target() && row("丁的子条"));
+		await sleep(400);
+		const dr = row("丁条").getBoundingClientRect();
+		const dx = dr.left + 80;
+		const dy = dr.top + dr.height / 2;
+		const pr = target().getBoundingClientRect();
+		const px = pr.left + pr.width / 2;
+		const py = pr.top + pr.height / 2;
+		pointer("pointerdown", row("丁条"), dx, dy, 43);
+		pointer("pointermove", document, dx, dy + 10, 43);
+		await sleep(100);
+		pointer("pointermove", document, px, py, 43);
+		out.projectDropMarks = await until(() => target()?.textContent.includes("移入") && target().textContent.includes("2 条"), 2000);
+		pointer("pointerup", document, px, py, 43);
+		out.projectDropMoves = await until(async () => {
+			const moved = Object.fromEntries((await mygo.call("Atlas.Items", other.id)).map((i) => [i.title, i]));
+			return !!moved["丁条"] && moved["丁的子条"]?.parentId === moved["丁条"].id && !row("丁条");
+		});
+		await mygo.call("Atlas.DeleteProject", other.id);
+		// A click on a row right after a drag is taken for its end: the later checks click rows.
+		await sleep(400);
 		return out;
 	`)
 	if err != nil {

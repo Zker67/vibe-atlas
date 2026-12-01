@@ -222,7 +222,9 @@ func dbFilesSize(t *testing.T, path string) int64 {
 
 func TestCompactShrinksAfterDeleting(t *testing.T) {
 	s, path := newStore(t)
-	if free := must(s.FreeBytes()); free != 0 {
+	// The tables migration 9 builds anew leave a page or two free: under the
+	// 64 KB below which the storage panel says there is nothing to compact.
+	if free := must(s.FreeBytes()); free >= 64<<10 {
 		t.Fatalf("a new database has %d free bytes", free)
 	}
 	p := must(s.CreateProject("压缩"))

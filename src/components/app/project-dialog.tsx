@@ -205,7 +205,14 @@ function ProjectForm({ request }: { request: ProjectRequest }) {
 
       <div className="flex min-w-0 items-center gap-3">
         <span className="w-16 shrink-0 text-center text-xs text-muted-foreground">阶段</span>
-        <Segments<ProjectStage> label="项目阶段" options={STAGES} value={stage} onPick={setStage} />
+        {/* Six stages are too wide for one row of the dialog: two rows of three. */}
+        <Segments<ProjectStage>
+          label="项目阶段"
+          options={STAGES}
+          value={stage}
+          onPick={setStage}
+          className="grid h-auto flex-1 grid-cols-3 [&>button]:justify-center"
+        />
       </div>
 
       <DialogFooter>

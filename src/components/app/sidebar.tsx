@@ -57,7 +57,7 @@ import { toggleFinished, useSidebar } from "@/state/sidebar";
 import { ModuleIcon, OrgIcon, ProjectIcon } from "./entity-icon";
 import { IconButton } from "./icon-button";
 import { IconPopover } from "./icon-picker";
-import { useModuleDropOver } from "./queue";
+import { useModuleDropOver, useProjectDropOver } from "./queue";
 import { SortableList, SortableRow } from "./sortable";
 import { StageBadge, StageContextSub } from "./stage";
 
@@ -203,6 +203,8 @@ interface RowProps {
   editor?: ReactNode;
   /** The module a row of the queue dropped here goes to, 0 for 未分类. */
   dropModule?: number;
+  /** The project a row of the queue dropped here moves to. */
+  dropProject?: number;
 }
 
 /** The fill under a list's row picked, sliding to the one picked now; hidden while rows are dragged. */
@@ -211,10 +213,12 @@ const SIDEBAR_GLIDE = { className: "bg-sidebar-accent in-[.dragging-rows]:invisi
 /** The classes of a row's icon. */
 const rowIcon = (active: boolean) => cn("size-4 shrink-0", active ? "text-foreground" : "text-muted-foreground");
 
-function Row({ icon: Icon, iconNode, label, count, active, onClick, doing, tipNote, onDoubleClick, editor, dropModule }: RowProps) {
+function Row({ icon: Icon, iconNode, label, count, active, onClick, doing, tipNote, onDoubleClick, editor, dropModule, dropProject }: RowProps) {
   const collapsed = useSidebar((s) => s.collapsed);
   const Tag = editor ? "div" : "button";
-  const dropOver = useModuleDropOver(dropModule ?? -1);
+  const moduleOver = useModuleDropOver(dropModule ?? -1);
+  const projectOver = useProjectDropOver(dropProject ?? -1);
+  const dropOver = moduleOver || projectOver;
   const icon = iconNode ?? <Icon className={rowIcon(active)} />;
   // The rail: the icon alone, its name and count beside it on hover; no
   // room for a field, so no renaming there.
@@ -235,6 +239,7 @@ function Row({ icon: Icon, iconNode, label, count, active, onClick, doing, tipNo
           aria-label={label}
           onClick={onClick}
           data-module-drop={dropModule}
+          data-project-drop={dropProject}
           data-active={active}
           className={cn(
             "signal-row relative flex h-8 w-full items-center justify-center rounded-md transition-colors duration-150",
@@ -256,6 +261,7 @@ function Row({ icon: Icon, iconNode, label, count, active, onClick, doing, tipNo
       onClick={editor ? undefined : onClick}
       onDoubleClick={onDoubleClick}
       data-module-drop={dropModule}
+      data-project-drop={dropProject}
       data-active={active}
       className={cn(
         "signal-row relative flex h-8 w-full items-center gap-2 rounded-md px-2 text-left transition-colors duration-150",
@@ -382,6 +388,7 @@ function ProjectRow({ project: p, active }: { project: Project; active: boolean 
               doing={p.counts.doing > 0}
               tipNote={stageInfo(p.stage).label}
               active={active}
+              dropProject={p.id}
               onClick={() => openProject(p.id)}
               onDoubleClick={renaming ? undefined : () => setRenaming(true)}
               editor={

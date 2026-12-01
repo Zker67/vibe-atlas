@@ -92,6 +92,8 @@ interface AtlasState {
   trash: TrashEntry[];
   /** For 全部项目: how much each project of the organization activityOrg has moved lately. */
   activity: ProjectActivity[];
+  /** For 全部项目: the items of every project of the organization activityOrg, without their notes. */
+  boardItems: Item[];
   activityOrg: number;
 }
 
@@ -150,6 +152,7 @@ export const useAtlas = create<AtlasState>(() => ({
   trashCount: 0,
   trash: [],
   activity: [],
+  boardItems: [],
   activityOrg: 0,
 }));
 
@@ -242,7 +245,8 @@ async function load() {
   let items: Item[] = [];
   let deps: Dep[] = [];
   let overview: Overview | null = null;
-  const activity = get().view === "projects" && orgId ? Atlas.projectActivity(orgId, activitySince()) : null;
+  const board = get().view === "projects" && orgId;
+  const activity = board ? Promise.all([Atlas.projectActivity(orgId, activitySince()), Atlas.orgItems(orgId)]) : null;
   if (projectId) {
     [modules, items, deps] = await Promise.all([Atlas.modules(projectId), Atlas.items(projectId), Atlas.deps(projectId)]);
     if (get().view === "overview") overview = await Atlas.overview(projectId);
@@ -255,7 +259,7 @@ async function load() {
     activity?.catch(() => undefined);
     return;
   }
-  const fresh = activity ? { activity: await activity, activityOrg: orgId } : {};
+  const fresh = activity ? await activity.then(([moved, boardItems]) => ({ activity: moved, boardItems, activityOrg: orgId })) : {};
   const present = new Set(items.map((i) => i.id));
   set((s) => ({
     ready: true,
@@ -1289,12 +1293,12 @@ export async function restoreTrash(ids: number[]) {
   const name = get().projects.find((p) => p.id === first.projectId)?.name;
   const where = items.every((i) => i.projectId === first.projectId) && name ? `「${name}」` : "原来的项目";
   toast.success(items.length === 1 ? `「${clip(first.title)}」已恢复到${where}` : `已把 ${items.length} 条恢复到${where}`, {
-    action: { label: "查看", onClick: () => void showRestored(first) },
+    action: { label: "查看", onClick: () => void showItemInProject(first) },
   });
 }
 
-/** Opens the project of an item put back, and shows it in the queue. */
-async function showRestored(item: Item) {
+/** Opens the project of an item, as one put back or picked on 全部项目, and shows it in the queue. */
+export async function showItemInProject(item: Item) {
   openProject(item.projectId);
   set({ view: "queue" });
   await refresh();

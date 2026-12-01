@@ -6,6 +6,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -122,7 +123,7 @@ func (s *Store) millis() int64 { return s.now().UnixMilli() }
 
 // schemaVersion is the structure this code reads and writes, kept in the
 // database's user_version.
-const schemaVersion = 9
+const schemaVersion = 10
 
 // migrations[v] brings a database from version v to v+1.
 var migrations = []string{
@@ -270,37 +271,128 @@ CREATE TABLE project_stages (
 );
 CREATE INDEX project_stages_by_project ON project_stages (project_id, at);
 INSERT INTO project_stages (project_id, stage, at) SELECT id, stage, stage_at FROM projects;`,
+	// The stage 搁置中 (paused). SQLite cannot change a CHECK, so both
+	// tables are built anew, as its documentation lays out: with foreign
+	// keys off (see rebuilds), the old table goes without taking the rows
+	// that refer to it along, and the new one, renamed, takes its place.
+	9: `
+CREATE TABLE projects_new (
+	id            INTEGER PRIMARY KEY,
+	name          TEXT    NOT NULL COLLATE NOCASE UNIQUE,
+	description   TEXT    NOT NULL DEFAULT '',
+	folder_path   TEXT    NOT NULL DEFAULT '',
+	sort_order    INTEGER NOT NULL,
+	created_at    INTEGER NOT NULL,
+	updated_at    INTEGER NOT NULL,
+	icon          TEXT    NOT NULL DEFAULT '',
+	detected_icon TEXT    NOT NULL DEFAULT '',
+	org_id        INTEGER NOT NULL DEFAULT 1,
+	stage         TEXT    NOT NULL DEFAULT 'developing'
+		CHECK (stage IN ('planning', 'developing', 'testing', 'live', 'paused', 'finished')),
+	stage_at      INTEGER NOT NULL DEFAULT 0
+);
+INSERT INTO projects_new (id, name, description, folder_path, sort_order, created_at, updated_at, icon, detected_icon, org_id, stage, stage_at)
+	SELECT id, name, description, folder_path, sort_order, created_at, updated_at, icon, detected_icon, org_id, stage, stage_at FROM projects;
+DROP TABLE projects;
+ALTER TABLE projects_new RENAME TO projects;
+CREATE INDEX projects_by_org ON projects (org_id);
+CREATE TABLE project_stages_new (
+	id         INTEGER PRIMARY KEY,
+	project_id INTEGER NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
+	stage      TEXT    NOT NULL CHECK (stage IN ('planning', 'developing', 'testing', 'live', 'paused', 'finished')),
+	at         INTEGER NOT NULL
+);
+INSERT INTO project_stages_new (id, project_id, stage, at) SELECT id, project_id, stage, at FROM project_stages;
+DROP TABLE project_stages;
+ALTER TABLE project_stages_new RENAME TO project_stages;
+CREATE INDEX project_stages_by_project ON project_stages (project_id, at);`,
 }
+
+// rebuilds are the migrations that build anew a table others refer to.
+// They run with foreign keys off, as SQLite asks: on, dropping the old
+// projects would delete their modules and items. Before they commit, the
+// references are checked.
+var rebuilds = map[int]bool{9: true}
 
 // migrate applies the migrations the database lacks, each in a transaction
 // with its version, so a failure leaves the database as it was.
 func (s *Store) migrate() error {
+	ctx := context.Background()
+	// One connection throughout: PRAGMA foreign_keys holds for the
+	// connection it is set on.
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
 	var version int
-	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
+	if err := conn.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version); err != nil {
 		return fmt.Errorf("读取数据文件版本失败：%w", err)
 	}
 	if version > schemaVersion {
 		return userErr("数据文件来自更新版本的 Vibe Atlas（结构版本 %d），请升级应用后再打开", version)
 	}
 	for version < schemaVersion {
-		tx, err := s.db.Begin()
-		if err != nil {
+		if err := migrateOnce(ctx, conn, version); err != nil {
 			return err
-		}
-		if _, err := tx.Exec(migrations[version]); err != nil {
-			tx.Rollback()
-			return fmt.Errorf("升级数据文件到版本 %d 失败：%w", version+1, err)
-		}
-		if _, err := tx.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, version+1)); err != nil {
-			tx.Rollback()
-			return err
-		}
-		if err := tx.Commit(); err != nil {
-			return fmt.Errorf("升级数据文件到版本 %d 失败：%w", version+1, err)
 		}
 		version++
 	}
 	return nil
+}
+
+// migrateOnce brings the database from version to version+1 in a
+// transaction; a rebuild runs with foreign keys off, then on again.
+func migrateOnce(ctx context.Context, conn *sql.Conn, version int) error {
+	rebuild := rebuilds[version]
+	if rebuild {
+		// It cannot change inside a transaction.
+		if _, err := conn.ExecContext(ctx, `PRAGMA foreign_keys = OFF`); err != nil {
+			return err
+		}
+		defer conn.ExecContext(ctx, `PRAGMA foreign_keys = ON`)
+	}
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(migrations[version]); err != nil {
+		return fmt.Errorf("升级数据文件到版本 %d 失败：%w", version+1, err)
+	}
+	if rebuild {
+		if err := checkReferences(tx); err != nil {
+			return fmt.Errorf("升级数据文件到版本 %d 失败：%w", version+1, err)
+		}
+	}
+	if _, err := tx.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, version+1)); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("升级数据文件到版本 %d 失败：%w", version+1, err)
+	}
+	return nil
+}
+
+// checkReferences fails when a row refers to one that is not there, as
+// PRAGMA foreign_key_check reports them.
+func checkReferences(tx *sql.Tx) error {
+	rows, err := tx.Query(`PRAGMA foreign_key_check`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	if rows.Next() {
+		var table string
+		var row sql.NullInt64
+		var parent string
+		var fk int
+		if err := rows.Scan(&table, &row, &parent, &fk); err != nil {
+			return err
+		}
+		return fmt.Errorf("表 %s 的第 %d 行引用了 %s 里不存在的记录", table, row.Int64, parent)
+	}
+	return rows.Err()
 }
 
 // Version returns the structure version of the open database.

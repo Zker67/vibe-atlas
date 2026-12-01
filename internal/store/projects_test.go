@@ -3,9 +3,11 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -327,3 +329,123 @@ func TestOpenUpgradesVersion8(t *testing.T) {
 		t.Fatalf("history of 2 = %+v", got)
 	}
 }
+
+// TestOpenUpgradesVersion9: building projects and project_stages anew for
+// 搁置中 keeps every row of every table, every column and index, and the
+// references: deleting a project still deletes its modules, items and
+// trash; a project then goes to paused and its history says so.
+func TestOpenUpgradesVersion9(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "atlas.db")
+	db, err := sql.Open("sqlite", path+"?_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxOpenConns(1)
+	for _, q := range append(migrations[:9:9],
+		`PRAGMA user_version = 9`,
+		`INSERT INTO orgs (id, name, created_at) VALUES (2, 'IndieArk', 1000)`,
+		`INSERT INTO projects (id, name, description, folder_path, sort_order, created_at, updated_at, icon, detected_icon, org_id, stage, stage_at)
+			VALUES (1, '规则恐怖', '说明', 'C:/game', 1, 1000, 3000, 'lucide:Gamepad2', 'image:a.png', 1, 'testing', 3000),
+			(2, '后台', '', '', 2, 2000, 2000, '', '', 2, 'finished', 2500)`,
+		`INSERT INTO project_stages (project_id, stage, at) VALUES (1, 'developing', 1000), (1, 'testing', 3000), (2, 'finished', 2500)`,
+		`INSERT INTO modules (id, project_id, name, sort_order, created_at, icon) VALUES (1, 1, '武器', 1, 1000, '')`,
+		`INSERT INTO items (id, project_id, module_id, type, status, title, sort_order, created_at, updated_at, parent_id)
+			VALUES (1, 1, 1, 'bug', 'doing', '父', 1, 1000, 1000, NULL), (2, 1, NULL, 'improve', 'todo', '子', 2, 1000, 1000, 1),
+			(3, 2, NULL, 'feature', 'done', '别的', 1, 1000, 1000, NULL)`,
+		`INSERT INTO item_deps (from_id, to_id, created_at) VALUES (1, 2, 1000)`,
+		`INSERT INTO item_canvas (item_id, x, y) VALUES (1, 10, 20)`,
+		`INSERT INTO trash (batch, deleted_at, item_id, project_id, place, type, status, title, note, deeplink, auto_title, created_at, updated_at)
+			VALUES (1, 4000, 9, 1, 0, 'bug', 'todo', '删掉的', '', '', 0, 1000, 1000)`,
+	) {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(q, err)
+		}
+	}
+	shape := func(db *sql.DB) map[string]string {
+		t.Helper()
+		out := map[string]string{}
+		rows, err := db.Query(`SELECT type, name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY name`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var tables []string
+		for rows.Next() {
+			var kind, name string
+			if err := rows.Scan(&kind, &name); err != nil {
+				t.Fatal(err)
+			}
+			out[name] = kind
+			if kind == "table" {
+				tables = append(tables, name)
+			}
+		}
+		rows.Close()
+		for _, name := range tables {
+			var n int
+			if err := db.QueryRow(`SELECT COUNT(*) FROM ` + name).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			var cols string
+			if err := db.QueryRow(`SELECT group_concat(name, ',') FROM pragma_table_info(?)`, name).Scan(&cols); err != nil {
+				t.Fatal(err)
+			}
+			out[name] = cols + " rows " + strconv.Itoa(n)
+		}
+		return out
+	}
+	before := shape(db)
+	db.Close()
+
+	s := must(Open(path))
+	defer s.Close()
+	if v := must(s.Version()); v != schemaVersion || schemaVersion != 10 {
+		t.Fatalf("version = %d, want 10", v)
+	}
+	after := shape(s.db)
+	// Open marks settings once, past the migrations.
+	delete(before, "settings")
+	delete(after, "settings")
+	if !maps.Equal(before, after) {
+		t.Fatalf("shape before %v, after %v", before, after)
+	}
+	if p := must(s.Project(1)); p.Name != "规则恐怖" || p.Description != "说明" || p.Icon != "lucide:Gamepad2" || p.Stage != StageTesting || p.StageAt != 3000 {
+		t.Fatalf("project 1 = %+v", p)
+	}
+	var on int
+	if err := s.db.QueryRow(`PRAGMA foreign_keys`).Scan(&on); err != nil || on != 1 {
+		t.Fatalf("foreign keys = %d, %v", on, err)
+	}
+	if rows := must(s.db.Query(`PRAGMA foreign_key_check`)); rows.Next() {
+		rows.Close()
+		t.Fatal("a reference broke")
+	} else {
+		rows.Close()
+	}
+
+	if _, err := s.SetProjectStage(1, StagePaused); err != nil {
+		t.Fatal(err)
+	}
+	if got := must(s.StageHistory(1)); len(got) != 3 || got[2].Stage != StagePaused {
+		t.Fatalf("history = %+v", got)
+	}
+	if err := s.DeleteProject(1); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`SELECT COUNT(*) FROM modules WHERE project_id = 1`,
+		`SELECT COUNT(*) FROM items WHERE project_id = 1`,
+		`SELECT COUNT(*) FROM trash WHERE project_id = 1`,
+		`SELECT COUNT(*) FROM project_stages WHERE project_id = 1`,
+		`SELECT COUNT(*) FROM item_deps WHERE from_id IN (1, 2)`,
+		`SELECT COUNT(*) FROM item_canvas WHERE item_id = 1`,
+	} {
+		var n int
+		if err := s.db.QueryRow(q).Scan(&n); err != nil || n != 0 {
+			t.Fatalf("%s: %d rows of the deleted project left, %v", q, n, err)
+		}
+	}
+	if got := must(s.Items(2)); len(got) != 1 {
+		t.Fatalf("the other project lost its items: %+v", got)
+	}
+}
+

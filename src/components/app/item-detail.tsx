@@ -211,7 +211,7 @@ function ParentPath({ item }: { item: Item }) {
 }
 
 /** The signal color each status fills its segment with. */
-const STATUS_CHIP: Record<ItemStatus, string> = {
+export const STATUS_CHIP: Record<ItemStatus, string> = {
   todo: "[--chip:var(--muted-foreground)]",
   doing: "[--chip:var(--doing)]",
   done: "[--chip:var(--done)]",
@@ -239,14 +239,16 @@ export function Segments<T extends string>({
   options,
   value,
   onPick,
+  className,
 }: {
   label: string;
   options: { value: T; label: string; icon: LucideIcon; chip: string }[];
   value: T | null;
   onPick(value: T): void;
+  className?: string;
 }) {
   return (
-    <div role="group" aria-label={label} className="relative inline-flex h-7 max-w-full items-center gap-0.5 rounded-lg bg-muted p-0.5">
+    <div role="group" aria-label={label} className={cn("relative inline-flex h-7 max-w-full items-center gap-0.5 rounded-lg bg-muted p-0.5", className)}>
       <Glide className="signal-chip" />
       {options.map((s) => {
         const on = s.value === value;

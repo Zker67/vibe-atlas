@@ -3,6 +3,7 @@ import {
   Bug,
   CircleCheck,
   CircleDot,
+  CirclePause,
   Circle,
   FlaskConical,
   Hammer,
@@ -74,6 +75,7 @@ export const STAGES: StageInfo[] = [
   { value: "developing", label: "开发中", icon: Hammer, text: "text-improve", chip: "[--chip:var(--improve)]" },
   { value: "testing", label: "测试中", icon: FlaskConical, text: "text-doing", chip: "[--chip:var(--doing)]" },
   { value: "live", label: "上线中", icon: Rocket, text: "text-done", chip: "[--chip:var(--done)]" },
+  { value: "paused", label: "搁置中", icon: CirclePause, text: "text-paused", chip: "[--chip:var(--paused)]" },
   { value: "finished", label: "完结", icon: Archive, text: "text-muted-foreground", chip: "[--chip:var(--muted-foreground)]" },
 ];
 

@@ -56,3 +56,36 @@ func TestProjectActivity(t *testing.T) {
 		t.Fatalf("missing organization: %v", err)
 	}
 }
+
+// TestOrgItems: every item of the organization's projects, doing first,
+// then to do, then done; none of another organization; no notes.
+func TestOrgItems(t *testing.T) {
+	s, _ := newStore(t)
+	a := must(s.CreateProject("规则恐怖"))
+	b := must(s.CreateProject("官网"))
+	work := must(s.CreateOrg(OrgDraft{Name: "IndieArk"}))
+	other := must(s.AddProject(ProjectDraft{Name: "后台", OrgID: work.ID}, ""))
+	must(s.CreateItem(NewItem{ProjectID: other.ID, Title: "别的组织"}))
+
+	todo := must(s.CreateItem(NewItem{ProjectID: a.ID, Title: "待办"}))
+	must(s.SetItemNote(todo.ID, "很长的备注"))
+	must(s.SetItemStatus(must(s.CreateItem(NewItem{ProjectID: b.ID, Title: "完成"})).ID, StatusDone))
+	doing := must(s.SetItemStatus(must(s.CreateItem(NewItem{ProjectID: b.ID, Title: "进行中"})).ID, StatusDoing))
+	must(s.CreateItem(NewItem{ProjectID: b.ID, ParentID: doing.ID, Title: "子条"}))
+
+	got := must(s.OrgItems(PersonalOrg))
+	if titles(got) != "进行中,待办,子条,完成" {
+		t.Fatalf("items = %s", titles(got))
+	}
+	for _, it := range got {
+		if it.Note != "" {
+			t.Fatalf("a note came along: %+v", it)
+		}
+	}
+	if theirs := must(s.OrgItems(work.ID)); titles(theirs) != "别的组织" {
+		t.Fatalf("other organization = %s", titles(theirs))
+	}
+	if _, err := s.OrgItems(9999); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing organization: %v", err)
+	}
+}

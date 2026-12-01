@@ -1,0 +1,163 @@
+import { useMemo, useState } from "react";
+import { ChevronRight, ListChecks, Timer } from "lucide-react";
+import type { Item, ItemStatus, Project } from "@/mygo";
+import { finishedLast, statusInfo } from "@/lib/labels";
+import { elapsed, fullTime, useNow } from "@/lib/time";
+import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { inQueueOrder, openProject, showItemInProject, useAtlas } from "@/state/atlas";
+import { ProjectIcon } from "./entity-icon";
+import { STATUS_CHIP, Segments } from "./item-detail";
+import { TypeIcon } from "./item-marks";
+import { Card } from "./overview";
+
+/** The statuses to pick from, in the order the queue shows them. */
+const TABS = (["doing", "todo", "done"] as const).map((v) => ({ ...statusInfo(v), chip: STATUS_CHIP[v] }));
+
+/** What a tab is called, with how many items it lists. */
+const TAB_LABEL: Record<ItemStatus, string> = { doing: "进行中", todo: "待办", done: "已完成" };
+
+/** How many done items show at first, and how many more each click shows. */
+const DONE_PAGE = 100;
+
+/** A project with its items of the status picked, in their order, and how many there are, all shown or not. */
+interface Group {
+  project: Project;
+  items: Item[];
+  total: number;
+}
+
+/**
+ * The items of the projects shown, of one status at a time: doing, to do
+ * or done, by project in the sidebar's order, the finished ones last. A
+ * click on an item opens its project's queue on it; on a project, its queue.
+ */
+export function BoardItems({ projects }: { projects: Project[] }) {
+  const all = useAtlas((s) => (s.activityOrg === s.orgId ? s.boardItems : null));
+  const [status, setStatus] = useState<ItemStatus>("doing");
+  const [limit, setLimit] = useState(DONE_PAGE);
+  const now = useNow();
+
+  const byId = useMemo(() => new Map((all ?? []).map((i) => [i.id, i])), [all]);
+  const groups = useMemo(() => {
+    const of = new Map<number, Item[]>();
+    for (const it of all ?? []) {
+      const list = of.get(it.projectId);
+      if (list) list.push(it);
+      else of.set(it.projectId, [it]);
+    }
+    const out: Record<ItemStatus, Group[]> = { doing: [], todo: [], done: [] };
+    for (const project of finishedLast(projects)) {
+      const items = of.get(project.id) ?? [];
+      // Doing as they were started and done the latest first, as fetched; to do in the queue's order.
+      const todo = new Map(items.filter((i) => i.status === "todo").map((i) => [i.id, i]));
+      const lists: Record<ItemStatus, Item[]> = {
+        doing: items.filter((i) => i.status === "doing"),
+        todo: inQueueOrder(items, todo.keys()).map((id) => todo.get(id)!),
+        done: items.filter((i) => i.status === "done"),
+      };
+      for (const s of TABS) {
+        const list = lists[s.value];
+        if (list.length) out[s.value].push({ project, items: list, total: list.length });
+      }
+    }
+    return out;
+  }, [all, projects]);
+
+  const count = (s: ItemStatus) => groups[s].reduce((n, g) => n + g.total, 0);
+  const options = TABS.map((t) => ({ ...t, label: `${TAB_LABEL[t.value]} ${count(t.value)}` }));
+
+  // Done ones show a page at a time, across the projects.
+  let left = status === "done" ? limit : Infinity;
+  const shown: Group[] = [];
+  for (const g of groups[status]) {
+    if (left <= 0) break;
+    shown.push(g.items.length > left ? { ...g, items: g.items.slice(0, left) } : g);
+    left -= g.items.length;
+  }
+  const more = status === "done" && count("done") > limit;
+
+  return (
+    <Card
+      icon={<ListChecks />}
+      title="全部改进点"
+      aside={
+        <Segments
+          label="按状态看改进点"
+          options={options}
+          value={status}
+          onPick={(s) => {
+            setStatus(s);
+            setLimit(DONE_PAGE);
+          }}
+        />
+      }
+    >
+      <div className={cn("flex flex-col gap-1 px-2 pb-2", !all && "opacity-40")}>
+        {all && shown.length === 0 && (
+          <p className="px-2 py-6 text-center text-xs text-muted-foreground">
+            {status === "doing" ? "没有进行中的改进点" : status === "todo" ? "没有待办的改进点" : "还没有完成的改进点"}
+          </p>
+        )}
+        {shown.map((g) => (
+          <section key={g.project.id} className="flex flex-col">
+            <button
+              type="button"
+              onClick={() => openProject(g.project.id)}
+              className="group flex h-8 items-center gap-2 rounded-md px-2 text-left text-xs font-medium text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+            >
+              <ProjectIcon project={g.project} className="size-3.5 shrink-0" />
+              <span className={cn("truncate", g.project.stage !== "finished" && "text-foreground")}>{g.project.name}</span>
+              <span className="meta-mono rounded-full bg-foreground/[0.07] px-1.5 py-px font-normal">{g.total}</span>
+              <ChevronRight className="size-3.5 shrink-0 opacity-0 transition-[opacity,translate] duration-150 group-hover:translate-x-0.5 group-hover:opacity-100" />
+              <span className="ml-1 h-px flex-1 bg-foreground/[0.07]" />
+            </button>
+            {g.items.map((item) => (
+              <ItemRow key={item.id} item={item} parent={byId.get(item.parentId)} now={now} />
+            ))}
+          </section>
+        ))}
+        {more && (
+          <Button variant="ghost" size="sm" className="mt-1 self-center text-muted-foreground" onClick={() => setLimit(limit + DONE_PAGE)}>
+            再显示 {Math.min(DONE_PAGE, count("done") - limit)} 条
+          </Button>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+/** An item: its kind, its parent's title faint before its own, and when it started, was noted or done. */
+function ItemRow({ item, parent, now }: { item: Item; parent: Item | undefined; now: number }) {
+  const at = item.status === "doing" ? item.startedAt : item.status === "done" ? item.doneAt : item.createdAt;
+  const span = elapsed(at, now);
+  const label =
+    item.status === "doing"
+      ? span === "刚刚"
+        ? "刚开始"
+        : `已 ${span}`
+      : span === "刚刚"
+        ? item.status === "done"
+          ? "刚完成"
+          : "刚记下"
+        : `${span}前${item.status === "done" ? "完成" : "记下"}`;
+  return (
+    <button
+      type="button"
+      onClick={() => void showItemInProject(item)}
+      className="signal-row group flex h-9 items-center gap-2.5 rounded-md pr-2 pl-7 text-left transition-colors hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+    >
+      <TypeIcon type={item.type} />
+      <span className="flex min-w-0 flex-1 items-baseline gap-1">
+        {parent && <span className="max-w-[40%] shrink-0 truncate text-xs text-muted-foreground">{parent.title} ›</span>}
+        <span className="min-w-0 truncate">{item.title}</span>
+      </span>
+      {at > 0 && (
+        <span title={fullTime(at)} className="flex shrink-0 items-center justify-end gap-1 whitespace-nowrap">
+          {item.status === "doing" && <Timer className="size-3 shrink-0 text-doing" />}
+          <span className="meta-mono text-muted-foreground">{label}</span>
+        </span>
+      )}
+    </button>
+  );
+}

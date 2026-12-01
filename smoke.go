@@ -289,6 +289,13 @@ func (a *app) smokeTest(main, capture *mygo.Window) {
 		return
 	}
 
+	boarded, err := a.smokeBoard(main)
+	report["board"] = boarded
+	if err != nil {
+		finish(err, "items of 全部项目")
+		return
+	}
+
 	moved, err := a.smokeMotion(main)
 	report["motion"] = moved
 	if err != nil {

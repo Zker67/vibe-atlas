@@ -25,6 +25,7 @@ const (
 	StageDeveloping ProjectStage = "developing" // 开发中
 	StageTesting    ProjectStage = "testing"    // 测试中
 	StageLive       ProjectStage = "live"       // 上线中
+	StagePaused     ProjectStage = "paused"     // 搁置中
 	StageFinished   ProjectStage = "finished"   // 完结
 )
 
@@ -60,7 +61,7 @@ func (s *Store) StageHistory(id int64) ([]StageStep, error) {
 
 func (st ProjectStage) valid() bool {
 	switch st {
-	case StagePlanning, StageDeveloping, StageTesting, StageLive, StageFinished:
+	case StagePlanning, StageDeveloping, StageTesting, StageLive, StagePaused, StageFinished:
 		return true
 	}
 	return false
