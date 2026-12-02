@@ -17,7 +17,7 @@ import {
   Trash2,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState, type ComponentProps, type ReactElement, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactElement, type ReactNode, type RefObject } from "react";
 import type { Module, Project } from "@/mygo";
 import { cn } from "@/lib/utils";
 import { run } from "@/lib/api";
@@ -590,12 +590,50 @@ function confirmDeleteModule(m: Module) {
   });
 }
 
+/** A sidebar row's height, for the rows of modules not yet shown. */
+const ROW_HEIGHT = 32;
+
+/**
+ * Whether the projects above the modules section and the modules, open,
+ * both fit the sidebar without the projects having to scroll. rows is how
+ * many rows the open modules have; their height, once seen open, is kept.
+ * key is the open project, none when 0.
+ */
+function useModulesFit(section: RefObject<HTMLElement | null>, rows: number, key: number): boolean {
+  const [fits, setFits] = useState(true);
+  const openHeight = useRef(0);
+  useLayoutEffect(() => {
+    const el = section.current;
+    const box = el?.parentElement;
+    const projects = el?.previousElementSibling;
+    const head = projects?.firstElementChild;
+    const list = projects?.querySelector<HTMLElement>(".scroller-viewport");
+    if (!key || !el || !box || !(head instanceof HTMLElement) || !list) return;
+    // Another project, or other rows: seen open again before it counts.
+    openHeight.current = 0;
+    const measure = () => {
+      // Open, the section has its list; folded and not yet seen open, its header and border, then the rows and the room under them.
+      if (el.querySelector(".scroller-viewport")) openHeight.current = el.offsetHeight;
+      const modules = openHeight.current || (el.firstElementChild?.clientHeight ?? 0) + 1 + rows * ROW_HEIGHT + 12;
+      setFits(head.offsetHeight + list.scrollHeight + modules <= box.clientHeight + 1);
+    };
+    measure();
+    const sizes = new ResizeObserver(measure);
+    sizes.observe(box);
+    sizes.observe(list);
+    sizes.observe(el);
+    return () => sizes.disconnect();
+  }, [section, rows, key]);
+  return fits;
+}
+
 /**
  * The open project's modules, under the projects, as tall as they need and
  * at most a little over half the sidebar. They fold away under their
- * header, which then names the module picked; a project with no modules
- * (only 未分类) has them folded until opened. Opened or folded by hand, a
- * project keeps it. The rail always lists them.
+ * header, which then names the module picked. A project with modules has
+ * them open; one with none (only 未分类) has them open while the sidebar
+ * has room for them under the projects, and folded when it has not.
+ * Opened or folded by hand, a project keeps it. The rail always lists them.
  */
 function Modules() {
   const projectId = useAtlas((s) => s.projectId);
@@ -605,22 +643,25 @@ function Modules() {
   const filter = useAtlas((s) => s.moduleFilter);
   const rail = useSidebar((s) => s.collapsed);
   const byHand = useSidebar((s) => s.modulesOpen[projectId]);
+  const section = useRef<HTMLElement>(null);
   // Until the project's modules come, it stays as it was, not folding for a moment.
   const [was, setWas] = useState(true);
-  const auto = loaded ? modules.length > 0 : was;
-  if (auto !== was) setWas(auto);
-  if (!projectId) return null;
+  const has = loaded ? modules.length > 0 : was;
+  if (has !== was) setWas(has);
 
-  const open = rail || (byHand ?? auto);
-  const toggle = () => setModulesOpen(projectId, !open);
   const openItems = items.filter((i) => i.status !== "done");
   const unsortedTotal = items.filter((i) => i.moduleId === 0).length;
   const unsortedOpen = openItems.filter((i) => i.moduleId === 0).length;
+  const fits = useModulesFit(section, 1 + modules.length + (unsortedTotal > 0 ? 1 : 0), projectId);
+  if (!projectId) return null;
+
+  const open = rail || (byHand ?? (has || fits));
+  const toggle = () => setModulesOpen(projectId, !open);
   const pick = (f: ModuleFilter) => setModuleFilter(filter === f ? "all" : f);
   const picked = filter === "all" ? "" : filter === 0 ? UNSORTED : (modules.find((m) => m.id === filter)?.name ?? "");
 
   return (
-    <section className="flex max-h-[55%] shrink-0 flex-col border-t">
+    <section ref={section} className="flex max-h-[55%] shrink-0 flex-col border-t">
       <SectionHeader
         title={
           <button
