@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
+import { useMemo } from "react";
 import { toast } from "sonner";
 import {
   Atlas,
@@ -23,6 +24,7 @@ import {
 import { errorMessage, run, runOk } from "@/lib/api";
 import { brokenByMove } from "@/lib/deps";
 import { stageInfo } from "@/lib/labels";
+import { orderProjects } from "@/lib/project-sort";
 import {
   ancestors,
   applyMove,
@@ -35,6 +37,7 @@ import {
   type QueueTrees,
   type TreeNode,
 } from "@/lib/tree";
+import { useSidebar } from "@/state/sidebar";
 
 /**
  * What the panel shows: the open project's queue, flow chart or overview,
@@ -354,9 +357,11 @@ function projectToOpen(projects: Project[], orgId: number): number {
   return (mine.find((p) => p.id === last) ?? mine.find((p) => p.stage !== "finished") ?? mine[0])?.id ?? 0;
 }
 
-/** The open organization's projects, in the user's order. */
+/** The open organization's projects, in the order picked in the sidebar, the finished ones last. */
 export function useOrgProjects(): Project[] {
-  return useAtlas(useShallow((s) => s.projects.filter((p) => p.orgId === s.orgId)));
+  const mine = useAtlas(useShallow((s) => s.projects.filter((p) => p.orgId === s.orgId)));
+  const sort = useSidebar((s) => s.projectSort);
+  return useMemo(() => orderProjects(mine, sort), [mine, sort]);
 }
 
 /** Opens an organization, at the project last open there; 全部项目 stays, showing the organization's. */

@@ -13,7 +13,7 @@ import {
   Sparkles,
   type LucideIcon,
 } from "lucide-react";
-import type { ItemStatus, ItemType, Project, ProjectStage } from "@/mygo";
+import type { ItemStatus, ItemType, ProjectStage } from "@/mygo";
 
 export interface TypeInfo {
   value: ItemType;
@@ -81,11 +81,6 @@ export const STAGES: StageInfo[] = [
 
 export function stageInfo(s: ProjectStage): StageInfo {
   return STAGES.find((x) => x.value === s) ?? STAGES[1]!;
-}
-
-/** The projects with the finished ones last, each part in the user's order: for lists to pick a project from. */
-export function finishedLast(projects: Project[]): Project[] {
-  return [...projects.filter((p) => p.stage !== "finished"), ...projects.filter((p) => p.stage === "finished")];
 }
 
 /** The name the pages give items without a module. */

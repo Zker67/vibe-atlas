@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import { ChevronRight, ListChecks, Timer } from "lucide-react";
 import type { Item, ItemStatus, Project } from "@/mygo";
-import { finishedLast, statusInfo } from "@/lib/labels";
+import { statusInfo } from "@/lib/labels";
+import { FADED_ICON, stageFaded } from "@/lib/project-sort";
 import { elapsed, fullTime, useNow } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -29,7 +30,8 @@ interface Group {
 
 /**
  * The items of the projects shown, of one status at a time: doing, to do
- * or done, by project in the sidebar's order, the finished ones last. A
+ * or done, by project in the sidebar's order, the finished ones last, the
+ * projects set aside or finished greyed. A
  * click on an item opens its project's queue on it; on a project, its queue.
  */
 export function BoardItems({ projects }: { projects: Project[] }) {
@@ -47,7 +49,7 @@ export function BoardItems({ projects }: { projects: Project[] }) {
       else of.set(it.projectId, [it]);
     }
     const out: Record<ItemStatus, Group[]> = { doing: [], todo: [], done: [] };
-    for (const project of finishedLast(projects)) {
+    for (const project of projects) {
       const items = of.get(project.id) ?? [];
       // Doing as they were started and done the latest first, as fetched; to do in the queue's order.
       const todo = new Map(items.filter((i) => i.status === "todo").map((i) => [i.id, i]));
@@ -106,8 +108,8 @@ export function BoardItems({ projects }: { projects: Project[] }) {
               onClick={() => openProject(g.project.id)}
               className="group flex h-8 items-center gap-2 rounded-md px-2 text-left text-xs font-medium text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
             >
-              <ProjectIcon project={g.project} className="size-3.5 shrink-0" />
-              <span className={cn("truncate", g.project.stage !== "finished" && "text-foreground")}>{g.project.name}</span>
+              <ProjectIcon project={g.project} className={cn("size-3.5 shrink-0", stageFaded(g.project.stage) && `${FADED_ICON} transition-[opacity,filter] duration-150 group-hover:opacity-100 group-hover:grayscale-0`)} />
+              <span className={cn("truncate", !stageFaded(g.project.stage) && "text-foreground")}>{g.project.name}</span>
               <span className="meta-mono rounded-full bg-foreground/[0.07] px-1.5 py-px font-normal">{g.total}</span>
               <ChevronRight className="size-3.5 shrink-0 opacity-0 transition-[opacity,translate] duration-150 group-hover:translate-x-0.5 group-hover:opacity-100" />
               <span className="ml-1 h-px flex-1 bg-foreground/[0.07]" />

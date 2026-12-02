@@ -8,6 +8,8 @@ interface SortableListProps {
   ids: number[];
   /** Called when a row was dropped on another: after it when moved down. */
   onMove(id: number, overId: number, after: boolean): void;
+  /** The rows stay put: the list is ordered some other way. */
+  disabled?: boolean;
   children: ReactNode;
 }
 
@@ -18,7 +20,7 @@ const grab = (on: boolean) => document.documentElement.classList.toggle("draggin
  * A vertical list whose rows the mouse drags into another order. A drag
  * starts once the pointer moved a few pixels, so a click still selects.
  */
-export function SortableList({ ids, onMove, children }: SortableListProps) {
+export function SortableList({ ids, onMove, disabled, children }: SortableListProps) {
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
   const onDragEnd = ({ active, over }: DragEndEvent) => {
     grab(false);
@@ -36,7 +38,7 @@ export function SortableList({ ids, onMove, children }: SortableListProps) {
       onDragEnd={onDragEnd}
       onDragCancel={() => grab(false)}
     >
-      <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+      <SortableContext items={ids} strategy={verticalListSortingStrategy} disabled={disabled}>
         {children}
       </SortableContext>
     </DndContext>

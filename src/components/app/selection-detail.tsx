@@ -1,7 +1,8 @@
 import { useMemo } from "react";
 import { ArrowRightLeft, CircleDashed, Copy, Folder, ListChecks, Shapes, X } from "lucide-react";
 import type { Item, ItemStatus } from "@/mygo";
-import { finishedLast, STATUSES, statusInfo, UNSORTED } from "@/lib/labels";
+import { STATUSES, statusInfo, UNSORTED } from "@/lib/labels";
+import { stageFaded } from "@/lib/project-sort";
 import { cn } from "@/lib/utils";
 import {
   DropdownMenu,
@@ -180,7 +181,7 @@ function ModuleSelect({ ids, items }: { ids: number[]; items: Item[] }) {
 function MoveMenu({ ids }: { ids: number[] }) {
   const projects = useOrgProjects();
   const projectId = useAtlas((s) => s.projectId);
-  const others = finishedLast(projects).filter((p) => p.id !== projectId);
+  const others = projects.filter((p) => p.id !== projectId);
   if (others.length === 0) return null;
   return (
     <DropdownMenu>
@@ -193,7 +194,7 @@ function MoveMenu({ ids }: { ids: number[] }) {
         <DropdownMenuLabel>移到其他项目</DropdownMenuLabel>
         {others.map((p) => (
           <DropdownMenuItem key={p.id} onSelect={() => void moveItemsToProject(ids, p.id)}>
-            <span className={cn("truncate", p.stage === "finished" && "text-muted-foreground")}>{p.name}</span>
+            <span className={cn("truncate", stageFaded(p.stage) && "text-muted-foreground")}>{p.name}</span>
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>

@@ -1,6 +1,7 @@
 import {
   Archive,
   ArrowRightLeft,
+  ArrowUpDown,
   BookOpen,
   Boxes,
   ChevronRight,
@@ -20,8 +21,9 @@ import type { Module, Project } from "@/mygo";
 import { cn } from "@/lib/utils";
 import { run } from "@/lib/api";
 import { isComposing } from "@/lib/keys";
-import { Glide } from "@/lib/motion";
+import { Glide, useFlip } from "@/lib/motion";
 import { stageInfo, UNSORTED } from "@/lib/labels";
+import { DEFAULT_PROJECT_SORT, FADED_ICON, PROJECT_SORTS, stageFaded, type ProjectSort } from "@/lib/project-sort";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -32,6 +34,14 @@ import {
   ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Scroller } from "@/components/ui/scroller";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
@@ -53,7 +63,7 @@ import {
   type ModuleFilter,
 } from "@/state/atlas";
 import { askConfirm, askModule, askProject, openHelp, openSettings } from "@/state/dialogs";
-import { toggleFinished, useSidebar } from "@/state/sidebar";
+import { setProjectSort, toggleFinished, useSidebar } from "@/state/sidebar";
 import { ModuleIcon, OrgIcon, ProjectIcon } from "./entity-icon";
 import { IconButton } from "./icon-button";
 import { IconPopover } from "./icon-picker";
@@ -169,7 +179,7 @@ function FooterButton({ icon: Icon, label, shortcut, onClick }: { icon: LucideIc
   );
 }
 
-function SectionHeader({ title, onAdd, addLabel }: { title: string; onAdd(): void; addLabel: string }) {
+function SectionHeader({ title, onAdd, addLabel, tools }: { title: string; onAdd(): void; addLabel: string; tools?: ReactNode }) {
   const collapsed = useSidebar((s) => s.collapsed);
   return (
     <div
@@ -179,9 +189,12 @@ function SectionHeader({ title, onAdd, addLabel }: { title: string; onAdd(): voi
       )}
     >
       {!collapsed && <span>{title}</span>}
-      <IconButton label={addLabel} size="icon-xs" onClick={onAdd}>
-        <Plus />
-      </IconButton>
+      <span className="flex items-center gap-0.5">
+        {!collapsed && tools}
+        <IconButton label={addLabel} size="icon-xs" onClick={onAdd}>
+          <Plus />
+        </IconButton>
+      </span>
     </div>
   );
 }
@@ -198,6 +211,10 @@ interface RowProps {
   doing?: boolean;
   /** In the rail, said after the name as the pointer rests on the row: a project's stage. */
   tipNote?: string;
+  /** A project set aside or finished: its name greyed until pointed at or picked. */
+  faded?: boolean;
+  /** Names the row for useFlip, which slides it to where it moved. */
+  flip?: string;
   onDoubleClick?(): void;
   /** Takes the label's place: the field that renames the row. */
   editor?: ReactNode;
@@ -213,7 +230,7 @@ const SIDEBAR_GLIDE = { className: "bg-sidebar-accent in-[.dragging-rows]:invisi
 /** The classes of a row's icon. */
 const rowIcon = (active: boolean) => cn("size-4 shrink-0", active ? "text-foreground" : "text-muted-foreground");
 
-function Row({ icon: Icon, iconNode, label, count, active, onClick, doing, tipNote, onDoubleClick, editor, dropModule, dropProject }: RowProps) {
+function Row({ icon: Icon, iconNode, label, count, active, onClick, doing, tipNote, faded, flip, onDoubleClick, editor, dropModule, dropProject }: RowProps) {
   const collapsed = useSidebar((s) => s.collapsed);
   const Tag = editor ? "div" : "button";
   const moduleOver = useModuleDropOver(dropModule ?? -1);
@@ -241,8 +258,9 @@ function Row({ icon: Icon, iconNode, label, count, active, onClick, doing, tipNo
           data-module-drop={dropModule}
           data-project-drop={dropProject}
           data-active={active}
+          data-flip={flip}
           className={cn(
-            "signal-row relative flex h-8 w-full items-center justify-center rounded-md transition-colors duration-150",
+            "group/row signal-row relative flex h-8 w-full items-center justify-center rounded-md transition-colors duration-150",
             active ? "text-sidebar-accent-foreground in-[.dragging-rows]:bg-sidebar-accent" : "hover:bg-sidebar-accent/60",
             dropOver > 0 && "bg-primary/10 shadow-[inset_0_0_0_1.5px_var(--primary)] hover:bg-primary/10",
           )}
@@ -263,10 +281,12 @@ function Row({ icon: Icon, iconNode, label, count, active, onClick, doing, tipNo
       data-module-drop={dropModule}
       data-project-drop={dropProject}
       data-active={active}
+      data-flip={flip}
       className={cn(
-        "signal-row relative flex h-8 w-full items-center gap-2 rounded-md px-2 text-left transition-colors duration-150",
+        "group/row signal-row relative flex h-8 w-full items-center gap-2 rounded-md px-2 text-left transition-colors duration-150",
         // The list's Glide is its fill, but while rows are dragged, when the Glide hides.
         active ? "font-medium text-sidebar-accent-foreground in-[.dragging-rows]:bg-sidebar-accent" : "hover:bg-sidebar-accent/60",
+        faded && !active && "text-muted-foreground hover:text-foreground",
         dropOver > 0 && "bg-primary/10 shadow-[inset_0_0_0_1.5px_var(--primary)] hover:bg-primary/10",
       )}
     >
@@ -287,10 +307,11 @@ function Row({ icon: Icon, iconNode, label, count, active, onClick, doing, tipNo
 }
 
 /**
- * 全部项目 first, then the organization's projects in the user's order,
- * the finished ones in their own list at the bottom under 已完结 N, folded
- * away until opened; the project open shows there even so. Each list is
- * dragged on its own.
+ * 全部项目 first, then the organization's projects in the order picked
+ * (by stage, by name, or the user's own, which alone is dragged), the
+ * finished ones in their own list at the bottom under 已完结 N, folded
+ * away until opened; the project open shows there even so. As a sorted
+ * order changes, the rows slide to their new places.
  */
 function Projects() {
   const projects = useOrgProjects();
@@ -298,14 +319,19 @@ function Projects() {
   // On 全部项目, its row is the one picked.
   const projectId = useAtlas((s) => (s.view === "projects" ? 0 : s.projectId));
   const openId = useAtlas((s) => s.projectId);
+  const orgId = useAtlas((s) => s.orgId);
   const finishedOpen = useSidebar((s) => s.finishedOpen);
+  const sort = useSidebar((s) => s.projectSort);
+  const custom = sort === "custom";
+  const viewport = useRef<HTMLDivElement>(null);
+  useFlip(viewport, String(orgId));
   const going = projects.filter((p) => p.stage !== "finished");
   const finished = projects.filter((p) => p.stage === "finished");
   const finishedShown = finishedOpen ? finished : finished.filter((p) => p.id === openId);
   return (
     <section className="flex max-h-[45%] min-h-0 flex-col">
-      <SectionHeader title="项目" addLabel="新建项目" onAdd={newProject} />
-      <Scroller viewportClassName="relative flex-initial px-2 pb-2">
+      <SectionHeader title="项目" addLabel="新建项目" onAdd={newProject} tools={<ProjectSortMenu sort={sort} />} />
+      <Scroller ref={viewport} viewportClassName="relative flex-initial px-2 pb-2">
         <Glide {...SIDEBAR_GLIDE} />
         {projects.length > 0 && (
           <Row
@@ -316,19 +342,49 @@ function Projects() {
             onClick={() => setView(board ? "queue" : "projects")}
           />
         )}
-        <SortableList ids={going.map((p) => p.id)} onMove={(id, overId) => moveProject(id, overId)}>
+        <SortableList ids={going.map((p) => p.id)} disabled={!custom} onMove={(id, overId) => moveProject(id, overId)}>
           {going.map((p) => (
-            <ProjectRow key={p.id} project={p} active={p.id === projectId} />
+            <ProjectRow key={p.id} project={p} active={p.id === projectId} flip={!custom} />
           ))}
         </SortableList>
         {finished.length > 0 && <FinishedHeader count={finished.length} open={finishedOpen} />}
-        <SortableList ids={finishedShown.map((p) => p.id)} onMove={(id, overId) => moveProject(id, overId)}>
+        <SortableList ids={finishedShown.map((p) => p.id)} disabled={!custom} onMove={(id, overId) => moveProject(id, overId)}>
           {finishedShown.map((p) => (
-            <ProjectRow key={p.id} project={p} active={p.id === projectId} />
+            <ProjectRow key={p.id} project={p} active={p.id === projectId} flip={!custom} />
           ))}
         </SortableList>
       </Scroller>
     </section>
+  );
+}
+
+/** The button by 项目 that picks how the projects are ordered, lit while the order is not the default one. */
+function ProjectSortMenu({ sort }: { sort: ProjectSort }) {
+  const current = PROJECT_SORTS.find((s) => s.value === sort) ?? PROJECT_SORTS[0]!;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <IconButton
+          label={`项目排序：${current.label}`}
+          size="icon-xs"
+          className={cn(sort !== DEFAULT_PROJECT_SORT && "text-primary hover:text-primary")}
+        >
+          <ArrowUpDown />
+        </IconButton>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-56">
+        <DropdownMenuLabel>项目排序</DropdownMenuLabel>
+        <DropdownMenuRadioGroup value={sort} onValueChange={(v) => setProjectSort(v as ProjectSort)}>
+          {PROJECT_SORTS.map((s) => (
+            <DropdownMenuRadioItem key={s.value} value={s.value}>
+              <s.icon />
+              <span className="flex-1">{s.label}</span>
+              <span className="text-xs text-muted-foreground">{s.hint}</span>
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -363,13 +419,23 @@ function FinishedHeader({ count, open }: { count: number; open: boolean }) {
   );
 }
 
-/** A project in the sidebar: dragged into another order, double-clicked to rename. */
-function ProjectRow({ project: p, active }: { project: Project; active: boolean }) {
+/**
+ * A project in the sidebar: dragged into another order when the order is
+ * the user's own, double-clicked to rename. Set aside or finished, it
+ * greys out until pointed at. With flip, it slides to where the order
+ * moves it.
+ */
+function ProjectRow({ project: p, active, flip }: { project: Project; active: boolean; flip: boolean }) {
   const [renaming, setRenaming] = useState(false);
   // In the rail a click on the icon opens the project; the picker is in 编辑项目.
   const collapsed = useSidebar((s) => s.collapsed);
   const orgs = useAtlas((s) => s.orgs);
   const otherOrgs = orgs.filter((o) => o.id !== p.orgId);
+  const faded = stageFaded(p.stage);
+  const iconClass = cn(
+    rowIcon(active),
+    faded && !active && `${FADED_ICON} transition-[opacity,filter] duration-150 group-hover/row:opacity-100 group-hover/row:grayscale-0`,
+  );
   return (
     <SortableRow id={p.id}>
       <ContextMenu>
@@ -379,7 +445,7 @@ function ProjectRow({ project: p, active }: { project: Project; active: boolean 
               icon={FolderKanban}
               iconNode={
                 <span className="relative flex shrink-0">
-                  {collapsed ? <ProjectIcon project={p} className={rowIcon(active)} /> : <ProjectIconSpot project={p} active={active} />}
+                  {collapsed ? <ProjectIcon project={p} className={iconClass} /> : <ProjectIconSpot project={p} className={iconClass} />}
                   <StageBadge project={p} tip={!collapsed} />
                 </span>
               }
@@ -387,6 +453,8 @@ function ProjectRow({ project: p, active }: { project: Project; active: boolean 
               count={p.counts.todo + p.counts.doing}
               doing={p.counts.doing > 0}
               tipNote={stageInfo(p.stage).label}
+              faded={faded}
+              flip={flip ? `project-${p.id}` : undefined}
               active={active}
               dropProject={p.id}
               onClick={() => openProject(p.id)}
@@ -464,7 +532,7 @@ function IconSpot({ open, className, onClick, ...props }: ComponentProps<"span">
   );
 }
 
-function ProjectIconSpot({ project: p, active }: { project: Project; active: boolean }) {
+function ProjectIconSpot({ project: p, className }: { project: Project; className: string }) {
   const [open, setOpen] = useState(false);
   return (
     <IconPopover
@@ -479,7 +547,7 @@ function ProjectIconSpot({ project: p, active }: { project: Project; active: boo
       auto={{ detected: p.detectedIcon, hasFolder: !!p.folderPath, onDetect: async () => void (await detectProjectIcon(p.id)) }}
     >
       <IconSpot open={open}>
-        <ProjectIcon project={p} className={rowIcon(active)} />
+        <ProjectIcon project={p} className={className} />
       </IconSpot>
     </IconPopover>
   );

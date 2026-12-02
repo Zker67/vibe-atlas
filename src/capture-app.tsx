@@ -4,7 +4,8 @@ import { Atlas, events, type ItemType, type Module, type Project, type Source } 
 import { errorMessage } from "@/lib/api";
 import { projectIcon } from "@/lib/icons";
 import { isComposing } from "@/lib/keys";
-import { finishedLast, nextType, typeInfo, UNSORTED } from "@/lib/labels";
+import { nextType, typeInfo, UNSORTED } from "@/lib/labels";
+import { orderProjects, readProjectSort, stageFaded } from "@/lib/project-sort";
 import { cn } from "@/lib/utils";
 import { Kbd } from "@/components/ui/kbd";
 import { TypeChip } from "@/components/app/item-marks";
@@ -88,8 +89,11 @@ export function CaptureApp() {
   const loadProjects = useCallback(async (want?: number) => {
     // Not known yet: the settings or the panel showing will tell.
     if (!orgId.current) return;
-    // The finished ones last, as everywhere a project is picked.
-    const list = finishedLast((await Atlas.projects()).filter((p) => p.orgId === orgId.current));
+    // In the order picked in the main window's sidebar, the finished ones last, as everywhere a project is picked.
+    const list = orderProjects(
+      (await Atlas.projects()).filter((p) => p.orgId === orgId.current),
+      readProjectSort(),
+    );
     setProjects(list);
     setProjectId((current) => {
       const pick = want || current;
@@ -405,7 +409,7 @@ export function CaptureApp() {
             icon: FolderKanban,
             own: projectIcon(p),
             open: p.counts.todo + p.counts.doing,
-            faded: p.stage === "finished",
+            faded: stageFaded(p.stage),
           }))}
           value={projectId}
           onPick={(id) => {

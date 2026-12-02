@@ -3,6 +3,7 @@ import { Activity, ChartPie, ChevronRight, Flag, History, LayoutGrid, ListTodo, 
 import type { Counts, Project, ProjectActivity, ProjectStage } from "@/mygo";
 import { isComposing, isTypingTarget, overlayOpen } from "@/lib/keys";
 import { STAGES, stageInfo, statusInfo } from "@/lib/labels";
+import { FADED_ICON, stageFaded } from "@/lib/project-sort";
 import { dayKey, dayLabel, elapsed, fullTime, useNow } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -418,8 +419,9 @@ function ProjectGroups({
 /**
  * A project at a glance: its icon, name and stage with how long it has
  * been at it; how far its items are; how many are in each status and
- * what was done in the last two weeks; when it last changed. A click
- * opens its queue; the right-click menu changes its stage.
+ * what was done in the last two weeks; when it last changed. Set aside or
+ * finished, its name and icon grey until pointed at. A click opens its
+ * queue; the right-click menu changes its stage.
  */
 function ProjectCard({ project: p, activity, now }: { project: Project; activity: ProjectActivity | undefined; now: number }) {
   const info = stageInfo(p.stage);
@@ -428,6 +430,7 @@ function ProjectCard({ project: p, activity, now }: { project: Project; activity
   const recent = days.reduce((n, d) => n + d.n, 0);
   const atStage = elapsed(p.stageAt, now);
   const last = activity ? elapsed(activity.lastActive, now) : "";
+  const faded = stageFaded(p.stage);
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>
@@ -438,10 +441,10 @@ function ProjectCard({ project: p, activity, now }: { project: Project; activity
         >
           <span className="flex w-full items-start gap-3">
             <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-muted ring-1 ring-foreground/[0.06]">
-              <ProjectIcon project={p} className="size-5" />
+              <ProjectIcon project={p} className={cn("size-5", faded && `${FADED_ICON} transition-[opacity,filter] duration-150 group-hover:opacity-100 group-hover:grayscale-0`)} />
             </span>
             <span className="flex min-w-0 flex-1 flex-col gap-1">
-              <span className="truncate font-medium">{p.name}</span>
+              <span className={cn("truncate font-medium", faded && "text-muted-foreground transition-colors duration-150 group-hover:text-foreground")}>{p.name}</span>
               <span className="flex min-w-0 items-center gap-1.5 text-xs">
                 <span className={cn("signal-chip inline-flex h-5 shrink-0 items-center gap-1 rounded-full px-1.5 font-medium whitespace-nowrap", info.chip)}>
                   <info.icon className="size-3" />
