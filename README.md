@@ -43,6 +43,7 @@
 | **Markdown 备注** | 边写边渲染；划词浮出格式工具栏，`/` 斜杠命令插入，`Ctrl+F` 查找替换；粘贴截图或图文混排内容，图片存进数据目录，点开能缩放拖动。见 [editor/](src/components/editor/) |
 | **沉浸式编辑** | 备注展开成大窗口：左边大纲、标题折叠、专注模式、打字机滚动、字数统计。见 [immersive-note.tsx](src/components/app/immersive-note.tsx) |
 | **项目总览** | 从改进点即时汇总：总进度、各模块进度、类型分布、前置都完成可以开始的、进行中列表、按天的完成记录。见 [overview.tsx](src/components/app/overview.tsx) |
+| **搜索** | 顶栏正中的搜索或 `Ctrl+K`：一处搜所有组织的项目、改进点（标题和备注）、组织和常用功能，支持拼音和首字母，`Enter` 直接打开或执行。见 [command-palette.tsx](src/components/app/command-palette.tsx) |
 | **回收站** | 删除不弹确认，`Ctrl+Z` 撤销；回收站按天分组，默认保留 30 天。见 [trash.tsx](src/components/app/trash.tsx) |
 | **常驻托盘** | 关窗口只是隐藏，老板键一键藏起所有窗口；暗色和亮色主题，可选动态背景、背景图片和毛玻璃。见 [app.go](app.go)、[look-settings.tsx](src/components/app/look-settings.tsx) |
 

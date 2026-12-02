@@ -296,6 +296,13 @@ func (a *app) smokeTest(main, capture *mygo.Window) {
 		return
 	}
 
+	searched, err := a.smokePalette(main)
+	report["palette"] = searched
+	if err != nil {
+		finish(err, "command palette")
+		return
+	}
+
 	moved, err := a.smokeMotion(main)
 	report["motion"] = moved
 	if err != nil {

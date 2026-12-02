@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Plus, RefreshCw, TriangleAlert } from "lucide-react";
 import { useDefaultLayout } from "react-resizable-panels";
 import appIcon from "@/assets/app-icon.png";
@@ -54,7 +54,7 @@ import {
   undoLast,
   useAtlas,
 } from "@/state/atlas";
-import { openHelp, openSettings } from "@/state/dialogs";
+import { openHelp, openSettings, togglePalette, useDialogs } from "@/state/dialogs";
 import { toggleSidebar } from "@/state/sidebar";
 import type { Project } from "@/mygo";
 
@@ -63,6 +63,8 @@ import type { Project } from "@/mygo";
 const EffectsLayer = lazy(() => import("@/components/effects/effects-layer"));
 // The flow chart loads the first time it opens.
 const FlowView = lazy(() => import("@/components/flow/flow-view"));
+// The command palette, with its pinyin, loads the first time it opens.
+const CommandPalette = lazy(() => import("@/components/app/command-palette"));
 
 /** The main window: projects on the left, the open project's queue or overview. */
 export function MainApp() {
@@ -76,6 +78,10 @@ export function MainApp() {
   }, []);
   useShortcuts();
   const effects = useEffects();
+  // Once opened, the palette stays mounted, to open again at once.
+  const paletteOpen = useDialogs((s) => s.palette);
+  const [palette, setPalette] = useState(false);
+  if (paletteOpen && !palette) setPalette(true);
   // The panel fades in as another project, the trash or 全部项目 opens in it; the
   // queue and the overview fade in on their own as they switch.
   const content = useRef<HTMLDivElement>(null);
@@ -131,6 +137,11 @@ export function MainApp() {
       <SettingsDialog />
       <HelpDialog />
       <PageMenu />
+      {palette && (
+        <Suspense fallback={null}>
+          <CommandPalette />
+        </Suspense>
+      )}
       {/* Bottom right: clear of the field that adds items. */}
       <Toaster position="bottom-right" />
       <UpdateToast />
@@ -214,6 +225,11 @@ function useEffects(): boolean {
 
 // ---- Keys ----
 
+/** Whether a dialog or menu is open over the page, not counting one closing. */
+function openOverlay(): boolean {
+  return !!document.querySelector('[role="dialog"]:not([data-state="closed"]), [role="alertdialog"]:not([data-state="closed"]), [role="menu"]:not([data-state="closed"]), [role="listbox"]');
+}
+
 /** Whether the focus is on a control, which Enter presses and Tab moves on from. */
 function onControl(el: Element | null): boolean {
   return !!el?.closest(
@@ -265,6 +281,14 @@ function useShortcuts() {
       if (mod && !e.shiftKey && key === "\\") {
         e.preventDefault();
         toggleSidebar();
+        return;
+      }
+      // Ctrl+K: the command palette, open or closed; not over another dialog or menu still open
+      // (one fading out as it closes does not count). In the Markdown editor, Ctrl+K makes a
+      // link, and the editor has taken the key already.
+      if (mod && !e.shiftKey && key === "k" && (useDialogs.getState().palette || !openOverlay())) {
+        e.preventDefault();
+        togglePalette();
         return;
       }
       const focus = document.activeElement;

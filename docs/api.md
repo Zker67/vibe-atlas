@@ -29,6 +29,7 @@
 | 前置 | `deps`、`addDep`、`removeDep` | `deps(projectId)` 是项目里的全部前置（`Dep`），最早建立的在前。`addDep(fromId, toId)` 让 `toId` 等 `fromId`：两条要在同一个项目、不是同一条、不是上下级、不会绕成一圈，否则报错；已经有了就原样返回。`removeDep` 没有也不报错。两者都发 `changed`。前置只用来提示，不改任何状态 |
 | 流程图位置 | `canvas`、`setCanvas`、`clearCanvas` | `canvas(projectId)` 是项目里存过位置的改进点（`CanvasSpot`），没列出的由流程图自动排。`setCanvas(projectId, spots)` 一次存多条，不属于这个项目的（比如刚被删掉的）跳过，坐标超出 ±10⁷ 报错；`clearCanvas(projectId, ids)` 忘掉这些位置。只有主窗口的流程图用，**不发** `changed` |
 | 总览 | `overview` | 由改进点即时汇总，不单独存储 |
+| 搜索 | `allItems`、`searchNotes` | 命令面板用，都只读。`allItems()` 是所有组织所有项目的改进点（不带备注，不含回收站），顺序同 `items`，前端拿来匹配标题；`searchNotes(query)` 按空格拆词，返回备注里每个词都出现的改进点（ASCII 不分大小写，不含回收站），按最近改动排，最多 30 条，每条是 `NoteHit` |
 | 设置 | `settings`、`setShortcut`、`setBossKey`、`pauseShortcut`、`setTheme`、`setEffects`、`setBackground`、`setShareLinks`、`setTrashDays`、`setCurrentProject`、`setCurrentOrg`、`openDataFolder` | 新快捷键注册失败时保留原来的；快速记录和老板键不能相同；`setBossKey("")` 清除老板键；`pauseShortcut` 在录制新快捷键时临时释放两个全局快捷键；`setTrashDays` 只收 `0`（一直保留）、`7`、`30`、`90`，改短时立刻清理超期的条目 |
 | 背景与透明度 | `chooseWallpaper`、`clearWallpaper`、`setWallpaperLook`、`setGlass`、`setWindowOpacity`、`previewWindowOpacity` | `chooseWallpaper` 打开系统的选择文件窗口，取消时返回原设置；图片只收 PNG、JPG、WebP、GIF、BMP，最大 20 MB，并按内容校验类型。数值超出范围时由 Go 限制到范围内。`previewWindowOpacity` 只改窗口，不保存 |
 | 检查更新 | `updateState`、`checkForUpdates`、`installUpdate`、`setUpdateCheck` | 在 [`updates.go`](../updates.go)。`checkForUpdates` 是用户手动检查：不能自动更新的版本报「不能自动更新」，检查失败报「检查更新失败：<原因>」（网络问题和 5xx 先自动重试，共 3 次）。`setUpdateCheck(check, hours)`：`check` 为 `off` / `launch` / `interval`，`hours` 只收 `1`、`6`、`24`（不论哪种方式都保存），立刻生效。`installUpdate` 立刻返回，在后台下载、校验签名、替换，经 `updateChanged` 报告进度，装好后自动重启；还没找到新版本时报错 |
@@ -58,6 +59,7 @@
 | `Overview` | `totals`、`modules`（每个模块的数量，最后是未分类）、`types`、`doing`、`done`、`ready`（设了前置、前置都已完成的待办，按待办的顺序）、`stages`（阶段历程，`StageStep` 列表，最早的在前） |
 | `StageStep` | `stage`、`at`（到这个阶段的时间） |
 | `ProjectActivity` | `projectId`、`lastActive`（项目本身或它的改进点最近一次改动的时间）、`done`（`since` 以来每条已完成改进点的完成时间，最早的在前；按天分组由前端按本地时间做） |
+| `NoteHit` | `itemId`、`snippet`（备注里第一个词前后各至多 18 个字，换行和连续空白并成一个空格，截断处加「…」） |
 | `Dep` | `fromId`（前置，先做的那条）、`toId`（等它的那条）、`createdAt` |
 | `CanvasSpot` | `itemId`、`x`、`y`：方块左上角在流程图上的坐标（像素） |
 | `TrashEntry` | `id`（条目的 id）、`batch`（同一次删除的条目相同）、`deletedAt`、`item`（删除时的 `Item`，`parentId` 是当时的上级）、`lifted`（当时上移的子改进点条数） |

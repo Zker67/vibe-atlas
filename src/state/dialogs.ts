@@ -37,6 +37,8 @@ interface DialogsState {
   help: boolean;
   /** The section of 使用说明 to show first. */
   helpAt: string | null;
+  /** The command palette (Ctrl+K): search everything, open or do it. */
+  palette: boolean;
 }
 
 export const useDialogs = create<DialogsState>(() => ({
@@ -48,6 +50,7 @@ export const useDialogs = create<DialogsState>(() => ({
   settingsTab: "general",
   help: false,
   helpAt: null,
+  palette: false,
 }));
 
 /** Asks to confirm something that cannot be undone. */
@@ -87,4 +90,13 @@ export function openHelp(section?: string) {
 
 export function closeHelp() {
   useDialogs.setState({ help: false });
+}
+
+/** Opens the command palette, or closes it when open. */
+export function togglePalette() {
+  useDialogs.setState((s) => ({ palette: !s.palette }));
+}
+
+export function closePalette() {
+  useDialogs.setState({ palette: false });
 }

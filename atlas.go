@@ -270,6 +270,27 @@ func (a *Atlas) OrgItems(orgID int64) ([]store.Item, error) {
 	return db.OrgItems(orgID)
 }
 
+// AllItems returns the items of every project of every organization, for
+// the search: doing, then to do, then done, without their notes.
+func (a *Atlas) AllItems() ([]store.Item, error) {
+	db, err := a.store()
+	if err != nil {
+		return nil, err
+	}
+	return db.AllItems()
+}
+
+// SearchNotes returns the items, of every project, whose note has every
+// word of the query, the latest changed first, at most 30, each with the
+// stretch of its note around the first word.
+func (a *Atlas) SearchNotes(query string) ([]store.NoteHit, error) {
+	db, err := a.store()
+	if err != nil {
+		return nil, err
+	}
+	return db.SearchNotes(query)
+}
+
 // ChooseProjectFolder asks for a folder and binds the project to it, with
 // the project's own icon found there. It returns the project unchanged
 // when the user cancels.

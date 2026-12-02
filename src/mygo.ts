@@ -295,6 +295,15 @@ export interface NewItem {
 }
 
 /**
+ * NoteHit is an item whose note has every word looked for: the item's id
+ * and the stretch of the note around the first word found, on one line.
+ */
+export interface NoteHit {
+  itemId: number;
+  snippet: string;
+}
+
+/**
  * Org is an organization: the projects of one source, such as the user's
  * own or a company's. It only groups projects on this machine; there are
  * no members.
@@ -685,6 +694,11 @@ export const Atlas = {
    */
   addProject: bind<[ProjectDraft], Project>("Atlas.AddProject", (draft: ProjectDraft) => [draft]),
   /**
+   * AllItems returns the items of every project of every organization, for
+   * the search: doing, then to do, then done, without their notes.
+   */
+  allItems: bind<[], Item[]>("Atlas.AllItems", () => []),
+  /**
    * AttachClipboardFiles takes the files copied to the clipboard into a note,
    * as AttachFiles does; none when there are none.
    */
@@ -982,6 +996,12 @@ export const Atlas = {
    * its name, as SaveImage.
    */
   saveImageFrom: bind<[string], string>("Atlas.SaveImageFrom", (src: string) => [src]),
+  /**
+   * SearchNotes returns the items, of every project, whose note has every
+   * word of the query, the latest changed first, at most 30, each with the
+   * stretch of its note around the first word.
+   */
+  searchNotes: bind<[string], NoteHit[]>("Atlas.SearchNotes", (query: string) => [query]),
   /**
    * SessionsOf finds the sessions links open, by link, to show their names:
    * using each link's source, independently of the session picker setting.

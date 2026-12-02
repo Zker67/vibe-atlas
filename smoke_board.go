@@ -30,7 +30,7 @@ func (a *app) smokeBoard(main *mygo.Window) (map[string]any, error) {
 		await mygo.call("Atlas.SetItemStatus", doing.id, "doing");
 		await mygo.call("Atlas.CreateItem", { projectId: other.id, parentId: 0, moduleId: 0, type: "improve", title: "总览待办" });
 
-		const card = () => [...document.querySelectorAll("section")].find((s) => s.querySelector("h2")?.textContent.includes("全部改进点"));
+		const card = () => document.querySelector('[data-board="items"]');
 		const tab = (label) => [...(card()?.querySelectorAll('[aria-label="按状态看改进点"] button') ?? [])].find((b) => b.textContent.startsWith(label));
 		const listed = (title) => [...(card()?.querySelectorAll("button") ?? [])].some((b) => b.textContent.includes(title));
 		const out = {};

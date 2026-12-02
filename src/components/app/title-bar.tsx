@@ -1,9 +1,11 @@
-import { Monitor, Moon, PanelLeftClose, PanelLeftOpen, Sun } from "lucide-react";
+import { Monitor, Moon, PanelLeftClose, PanelLeftOpen, Search, Sun } from "lucide-react";
 import { Atlas, type Theme } from "@/mygo";
 import { run } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { useAtlas } from "@/state/atlas";
+import { togglePalette } from "@/state/dialogs";
 import { toggleSidebar, useSidebar } from "@/state/sidebar";
+import { Kbd } from "@/components/ui/kbd";
 import { IconButton } from "./icon-button";
 import { OrgSwitcher } from "./org-switcher";
 
@@ -11,14 +13,14 @@ import { OrgSwitcher } from "./org-switcher";
  * The main window's one bar at the top: the window's title bar (the
  * window hides its own, keeping the window buttons, which sit over the
  * right end): the organization open, which switches to another, over the
- * sidebar, the button that folds the sidebar at its edge, and the
- * appearance. The open project's controls are atop the queue column. Its
+ * sidebar, the button that folds the sidebar at its edge, the search in
+ * the middle, and the appearance. The open project's controls are atop the queue column. Its
  * empty parts drag the window; a double click maximizes it.
  */
 export function TitleBar() {
   const collapsed = useSidebar((s) => s.collapsed);
   return (
-    <header data-titlebar className="titlebar app-frame flex shrink-0 items-center text-sidebar-foreground">
+    <header data-titlebar className="titlebar app-frame relative flex shrink-0 items-center text-sidebar-foreground">
       <div
         className={cn(
           "flex shrink-0 items-center gap-2 self-stretch overflow-hidden whitespace-nowrap transition-[width,padding] duration-200 ease-out motion-reduce:transition-none",
@@ -33,7 +35,25 @@ export function TitleBar() {
         {collapsed ? <SidebarButton /> : <span />}
         <ThemeButton />
       </div>
+      <SearchButton />
     </header>
+  );
+}
+
+/** In the middle of the window: opens the command palette, as Ctrl+K does. Narrow, only its glass. */
+function SearchButton() {
+  return (
+    <button
+      type="button"
+      aria-label="搜索或跳转"
+      title="搜索或跳转（Ctrl+K）"
+      onClick={togglePalette}
+      className="absolute top-1/2 left-1/2 flex h-7 w-[min(22rem,32vw)] -translate-x-1/2 -translate-y-1/2 items-center gap-2 rounded-md bg-foreground/[0.04] px-2.5 text-xs text-muted-foreground ring-1 ring-foreground/[0.08] transition-[background-color,color,box-shadow] duration-150 hover:bg-foreground/[0.07] hover:text-foreground hover:ring-foreground/15 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none max-md:w-7 max-md:justify-center max-md:px-0"
+    >
+      <Search className="size-3.5 shrink-0" />
+      <span className="truncate max-md:hidden">搜索或跳转…</span>
+      <Kbd className="ml-auto bg-foreground/[0.06] max-md:hidden">Ctrl K</Kbd>
+    </button>
   );
 }
 

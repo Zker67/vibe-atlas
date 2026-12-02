@@ -105,6 +105,7 @@ interface AtlasState {
 const COLLAPSED_KEY = "vibe-atlas-collapsed";
 const SECTIONS_KEY = "vibe-atlas-sections";
 const ORG_PROJECTS_KEY = "vibe-atlas-org-projects";
+const RECENT_PROJECTS_KEY = "vibe-atlas-recent-projects";
 
 function loadSectionOpen(): Record<ItemStatus, boolean> {
   const open = { doing: true, todo: true, done: false };
@@ -326,6 +327,7 @@ export function openProject(id: number) {
   }
   if (id === get().projectId) return;
   rememberProject(get().orgId, id);
+  rememberRecent(id);
   set({ projectId: id, ...only(0), typeFilter: "all", moduleFilter: "all", statusFilter: "all", overview: null, modules: [], modulesOf: 0, items: [], deps: [] });
   void Atlas.setCurrentProject(id);
   void refresh();
@@ -352,6 +354,24 @@ function rememberProject(orgId: number, projectId: number) {
   const last = lastProjects();
   if (!orgId || !projectId || last[orgId] === projectId) return;
   localStorage.setItem(ORG_PROJECTS_KEY, JSON.stringify({ ...last, [orgId]: projectId }));
+}
+
+/** How many projects the command palette lists as opened lately. */
+const RECENT_MAX = 8;
+
+/** The projects opened lately, the last first, by their ids, kept on this machine. */
+export function recentProjects(): number[] {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(RECENT_PROJECTS_KEY) ?? "[]");
+    return Array.isArray(saved) ? saved.filter((id): id is number => typeof id === "number") : [];
+  } catch {
+    return [];
+  }
+}
+
+function rememberRecent(projectId: number) {
+  const list = [projectId, ...recentProjects().filter((id) => id !== projectId)].slice(0, RECENT_MAX);
+  localStorage.setItem(RECENT_PROJECTS_KEY, JSON.stringify(list));
 }
 
 /** The project to open in an organization: the one last open there, else its first not finished, else its first; 0 when it has none. */

@@ -28,6 +28,7 @@ import {
   PenLine,
   Repeat,
   Rocket,
+  Search,
   Settings,
   Smile,
   SquareCheck,
@@ -533,6 +534,9 @@ function OverviewSection() {
       <Feature icon={Flag} title="项目阶段">
         每个项目有一个阶段：立项中、开发中、测试中、上线中、搁置中、完结，只由你自己切换。点项目名右边的阶段标签，或右键项目「阶段」就能改；总览里的「阶段历程」画出每个阶段用了多久。侧栏里项目图标右下角的小角标就是它的阶段；搁置中和完结的项目名字变灰。完结的项目收进侧栏底部的「已完结」，点一下展开。
       </Feature>
+      <Feature icon={Search} title="搜索">
+        点顶栏正中的「搜索或跳转…」，或在任何地方按 <Kbd>Ctrl+K</Kbd>，一处搜所有组织的项目、改进点（标题和备注）、组织和常用功能，<Kbd>Enter</Kbd> 直接打开或执行。可以打拼音或首字母，比如 qbxm 找到「全部项目」；输入 &gt; 只搜功能、# 只搜项目、@ 只搜组织。光标在备注里时 <Kbd>Ctrl+K</Kbd> 仍是插入链接。
+      </Feature>
       <Feature icon={LayoutGrid} title="全部项目">
         点侧栏项目列表最上面的「全部项目」，一页看当前组织的所有项目，从上到下三块：项目（各阶段有几个，下面是每个项目的卡片）、节奏（近 28 天每天完成多少）、改进点（进度和所有项目里进行中 / 待办 / 已完成的改进点，按项目分组，点一条跳到它的队列）。页头的「项目 / 节奏 / 改进点」直接跳到那一块。点一个阶段只看它，点待办 / 进行中 / 完成换下面的清单，点卡片打开项目，右键卡片改阶段；<Kbd>Esc</Kbd> 返回。
       </Feature>
@@ -556,6 +560,7 @@ const KEY_GROUPS: { icon: LucideIcon; title: string; hint?: string; rows: KeyRow
       ["设置", ["Ctrl+,"]],
       ["使用说明", ["F1"]],
       ["收起 / 展开侧栏", ["Ctrl+\\"]],
+      ["搜索或跳转", ["Ctrl+K"]],
     ],
   },
   {
