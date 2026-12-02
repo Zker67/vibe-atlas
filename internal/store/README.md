@@ -11,7 +11,7 @@ Vibe Atlas 的全部数据读写：一个 SQLite 文件，纯 Go 驱动 `modernc
 | `projects.go` | 项目：增删改、排序、绑定文件夹；新建时放进 `ProjectDraft.OrgID` 的组织；名称跨组织唯一，重名在别的组织时提示写出组织名；`AddProject` / `EditProject` 一次改名称、文件夹、图标和阶段（名称为空时用文件夹名；新建默认立项中，编辑时阶段为空不改），`SetProjectIcon`、`SetProjectDetectedIcon`、`SetProjectStage`（阶段变了才记时间并追加阶段历程）、`StageHistory` |
 | `modules.go` | 模块：增删改、排序、`SetModuleIcon`；删除时改进点变未分类 |
 | `icons.go` | 图标取值的校验（`checkIcon`、`checkDetected`） |
-| `items.go` | 改进点：新增、修改各字段、状态切换和时间记录（父改进点完成时带着子孙完成、撤回时只撤回带着完成的）；子改进点的移动（`MoveItem`）、合并（`MergeItems`）、自动标题、子孙查询；移到其他项目（带子孙）、删除（子改进点上移）；多条一起改类型、改模块、移到其他项目、删除（`SetItemsType`、`SetItemsModule`、`MoveItemsToProject`、`DeleteItems`，一个事务，失败时整组不改） |
+| `items.go` | 改进点：新增（可带初始状态，进行中 / 完成时记下开始 / 完成时间）、修改各字段、状态切换和时间记录（父改进点完成时带着子孙完成、撤回时只撤回带着完成的）；子改进点的移动（`MoveItem`）、合并（`MergeItems`）、自动标题、子孙查询；移到其他项目（带子孙）、删除（子改进点上移）；多条一起改类型、改模块、移到其他项目、删除（`SetItemsType`、`SetItemsModule`、`MoveItemsToProject`、`DeleteItems`，一个事务，失败时整组不改） |
 | `links.go` | deeplink 格式检查；本地路径和 `file:` 链接互转 |
 | `deps.go` | 前置：`Deps`、`AddDep`（同项目、非自身、非上下级、不绕圈，重复时原样返回）、`RemoveDep`；回收站存取前置用的 `depsOfIn`、`restoreDepsIn`（另一条也在回收站时转交给它的条目） |
 | `canvas.go` | 流程图上的位置：`Canvas`、`SetCanvas`（不属于这个项目的跳过）、`ClearCanvas` |

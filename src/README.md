@@ -15,7 +15,7 @@ React 19 + TypeScript + Tailwind CSS 4 + shadcn/ui，由 Vite 构建，跑在 My
 |---|---|
 | `assets/app-icon.png` | 顶栏用的应用图标，由 `resources/icon.png` 裁掉透明边后缩到 128px；换图标时一起更新 |
 | `mygo.ts` | `bun run generate` 生成的 Go 端客户端（方法、类型、事件），不要手改 |
-| `state/atlas.ts` | 主窗口的数据和操作：加载（改进点和前置一起读）、跟随 `changed` 事件刷新、筛选、各种修改；前置（`addDep`、`removeDep`）；回收站（删到回收站并提示撤销、`Ctrl+Z`、恢复、彻底删除） |
+| `state/atlas.ts` | 主窗口的数据和操作：加载（改进点和前置一起读）、跟随 `changed` 事件刷新、筛选、各种修改；前置（`addDep`、`removeDep`）；回收站（删到回收站并提示撤销、`Ctrl+Z`、恢复、彻底删除）；`captureInto`（队列分组的 `+`：按当前项目、模块筛选和分组状态呼出快速记录） |
 | `state/sessions.ts` | 会话链接对应的会话：显示时几条一起向 Go 查名字，过一会儿、窗口回到前台、换了会话来源时重新查；刚选中的会话直接记住 |
 | `state/updates.ts` | 检查更新的状态：跟随 `updateChanged`，手动检查、去更新、「稍后」（本次运行不再提示这个版本）；自动检查的方式存在设置里，见设置 → 更新 |
 | `state/sidebar.ts` | 侧栏是否收起成图标窄栏，记在本机（`localStorage`）；`toggleSidebar` 给顶栏按钮和 `Ctrl+\` 用 |

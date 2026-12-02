@@ -1580,12 +1580,24 @@ html[data-capture] #root {
   min-height: 6.5rem;
   padding-bottom: 0.75rem;
 }
+/* The notes of the field under the queue, the same, a little taller as the window allows. */
+.draft-note .cm-editor {
+  max-height: min(40vh, 20rem);
+}
+.draft-note .cm-content {
+  min-height: 5.5rem;
+  padding-bottom: 0.75rem;
+}
 /* The pictures smaller there, to keep the panel low. */
 .capture-note .cm-md-pictures[data-count="one"] .cm-md-picture img,
-.capture-note .cm-md-pictures[data-count="one"] .cm-md-picture[data-loading] {
+.capture-note .cm-md-pictures[data-count="one"] .cm-md-picture[data-loading],
+.draft-note .cm-md-pictures[data-count="one"] .cm-md-picture img,
+.draft-note .cm-md-pictures[data-count="one"] .cm-md-picture[data-loading] {
   max-height: 9rem;
 }
 .capture-note .cm-md-pictures[data-count="many"] .cm-md-picture img,
-.capture-note .cm-md-pictures[data-count="many"] .cm-md-picture[data-loading] {
+.capture-note .cm-md-pictures[data-count="many"] .cm-md-picture[data-loading],
+.draft-note .cm-md-pictures[data-count="many"] .cm-md-picture img,
+.draft-note .cm-md-pictures[data-count="many"] .cm-md-picture[data-loading] {
   height: 5.5rem;
 }

@@ -598,7 +598,11 @@ const KEY_GROUPS: { icon: LucideIcon; title: string; hint?: string; rows: KeyRow
     title: "队列输入框",
     rows: [
       ["新增", ["Enter"]],
+      ["展开详情（备注和链接）", ["Shift+Enter"]],
+      ["在详情里保存", ["Ctrl+Enter"]],
+      ["选择会话（设置了会话来源时）", ["Ctrl+L"]],
       ["切换类型", ["Tab", "Shift+Tab"]],
+      ["返回标题 / 收起空的详情", ["Esc"]],
     ],
   },
   {
@@ -609,6 +613,7 @@ const KEY_GROUPS: { icon: LucideIcon; title: string; hint?: string; rows: KeyRow
       ["展开详情（备注和链接）", ["Shift+Enter"]],
       ["在详情里保存", ["Ctrl+Enter"]],
       ["切换类型", ["Tab", "Shift+Tab"]],
+      ["切换组织", ["Ctrl+O"]],
       ["搜索或新建项目", ["Ctrl+P"]],
       ["搜索或新建模块", ["Ctrl+M"]],
       ["选择会话（设置了会话来源时）", ["Ctrl+L"]],

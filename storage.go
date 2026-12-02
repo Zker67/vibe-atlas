@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Zker67/vibe-atlas/internal/store"
+	"github.com/egoist/mygo"
 )
 
 // The files the app keeps in the data folder for the texts, the pictures
@@ -27,7 +28,7 @@ const orphanGrace = time.Hour
 // in the tray.
 const cleanEvery = time.Hour
 
-// draftWait is how long a sweep waits for the draft of quick capture.
+// draftWait is how long a sweep waits for the drafts of the windows.
 const draftWait = 2 * time.Second
 
 // dbName is the database file in the data folder; the write-ahead log and
@@ -451,24 +452,38 @@ func databaseSize(dataDir string) int64 {
 
 // ---- The app's cleanup ----
 
-// draftTexts is the draft of quick capture, which may refer to pictures and
-// attachments not saved with any item yet.
+// draftTexts is the drafts of quick capture and of the field under the main
+// window's queue, which may refer to pictures and attachments not saved
+// with any item yet.
 func (a *app) draftTexts() ([]string, error) {
-	_, capture := a.windows()
-	if capture == nil {
-		return nil, nil
+	main, capture := a.windows()
+	var texts []string
+	for _, w := range []*mygo.Window{capture, main} {
+		if w == nil {
+			continue
+		}
+		s, err := draftOf(w)
+		if err != nil {
+			return nil, err
+		}
+		texts = append(texts, s)
 	}
+	return texts, nil
+}
+
+// draftOf asks a window's page for its draft note, "" when it has none.
+func draftOf(w *mygo.Window) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), draftWait)
 	defer cancel()
-	v, err := capture.Page().EvalContext(ctx, `return globalThis.atlasDraftNote?.() ?? ""`)
+	v, err := w.Page().EvalContext(ctx, `return globalThis.atlasDraftNote?.() ?? ""`)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	s, ok := v.(string)
 	if !ok {
-		return nil, errors.New("the draft is not text")
+		return "", errors.New("the draft is not text")
 	}
-	return []string{s}, nil
+	return s, nil
 }
 
 // cleanStorageLater notes the files unused as the app starts, then cleans

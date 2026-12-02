@@ -64,6 +64,19 @@ export interface CaptureState {
    * project.
    */
   projectId: number;
+  /** ModuleID is the module of ProjectID new items go to, 0 for none. */
+  moduleId: number;
+  /**
+   * Status is the status new items start in: todo, unless the panel was
+   * opened from a section of the queue.
+   */
+  status: ItemStatus;
+  /**
+   * Asked is true when the main window opened the panel for this place,
+   * with the + of a section: it then wins over the place a draft was
+   * written for.
+   */
+  asked: boolean;
 }
 
 /** Change tells what changed. */
@@ -292,6 +305,11 @@ export interface NewItem {
    * NormalizeDeeplink for the links it takes.
    */
   deeplink?: string;
+  /**
+   * Status is the status it starts in, StatusTodo when empty; a doing or
+   * done item is stamped as started or done now.
+   */
+  status?: ItemStatus;
 }
 
 /**
@@ -903,6 +921,13 @@ export const Atlas = {
   newSessionInFolder: bind<[number], void>("Atlas.NewSessionInFolder", (id: number) => [id]),
   /** OpenAttachment opens the file of a card in the app the system has for it. */
   openAttachment: bind<[string], void>("Atlas.OpenAttachment", (link: string) => [link]),
+  /**
+   * OpenCapture shows the quick capture panel set to add items to the
+   * project, module (0 for none) and status given, as the + on a section of
+   * the queue does. The project must exist; its organization is the one the
+   * panel lists.
+   */
+  openCapture: bind<[number, number, ItemStatus], void>("Atlas.OpenCapture", (projectID: number, moduleID: number, status: ItemStatus) => [projectID, moduleID, status]),
   /** OpenDataFolder opens the folder of the database in the file manager. */
   openDataFolder: bind<[], void>("Atlas.OpenDataFolder", () => []),
   /**

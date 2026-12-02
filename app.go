@@ -358,6 +358,11 @@ func (a *app) toggleCapture() {
 // showCapture shows the quick capture panel over every app, on the display
 // with the pointer, a quarter of the way down.
 func (a *app) showCapture() {
+	a.showCaptureAt(a.atlas.captureState())
+}
+
+// showCaptureAt shows the quick capture panel, starting it as st says.
+func (a *app) showCaptureAt(st CaptureState) {
 	_, capture := a.windows()
 	if capture == nil {
 		return
@@ -371,7 +376,7 @@ func (a *app) showCapture() {
 		top = max(d.WorkArea.Height-captureMaxHeight, 0)
 	}
 	capture.SetPosition(d.WorkArea.X+(d.WorkArea.Width-width)/2, d.WorkArea.Y+top)
-	_ = CaptureShown.Emit(capture, a.atlas.captureState())
+	_ = CaptureShown.Emit(capture, st)
 	a.mu.Lock()
 	a.shownAt = time.Now()
 	a.mu.Unlock()

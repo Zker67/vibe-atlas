@@ -139,6 +139,9 @@ type NewItem struct {
 	// Deeplink is the link the item is bound to, or "" for none. See
 	// NormalizeDeeplink for the links it takes.
 	Deeplink string `json:"deeplink,omitempty"`
+	// Status is the status it starts in, StatusTodo when empty; a doing or
+	// done item is stamped as started or done now.
+	Status ItemStatus `json:"status,omitempty"`
 }
 
 // checkModule fails unless moduleID is 0 or a module of the project.
@@ -198,6 +201,12 @@ func (s *Store) CreateItem(in NewItem) (Item, error) {
 	if !in.Type.valid() {
 		return Item{}, userErr("未知的类型：%s", in.Type)
 	}
+	if in.Status == "" {
+		in.Status = StatusTodo
+	}
+	if !in.Status.valid() {
+		return Item{}, userErr("未知的状态：%s", in.Status)
+	}
 	if err := checkText(in.Note, "备注"); err != nil {
 		return Item{}, err
 	}
@@ -225,8 +234,15 @@ func (s *Store) CreateItem(in NewItem) (Item, error) {
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(`INSERT INTO items (id, project_id, parent_id, module_id, type, status, title, note, deeplink, sort_order, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, 'todo', ?, ?, ?, ?, ?, ?)`, id, in.ProjectID, nullable(in.ParentID), nullable(in.ModuleID), in.Type, title, in.Note, link, order, now, now)
+		var started, done int64
+		switch in.Status {
+		case StatusDoing:
+			started = now
+		case StatusDone:
+			done = now
+		}
+		_, err = tx.Exec(`INSERT INTO items (id, project_id, parent_id, module_id, type, status, title, note, deeplink, sort_order, created_at, started_at, done_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, in.ProjectID, nullable(in.ParentID), nullable(in.ModuleID), in.Type, in.Status, title, in.Note, link, order, now, nullable(started), nullable(done), now)
 		if err != nil {
 			return err
 		}

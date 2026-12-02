@@ -1,16 +1,16 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Boxes, Check, ChevronsUpDown, FolderKanban, Inbox, Link2, Plus, Search, type LucideIcon } from "lucide-react";
-import { Atlas, events, type ItemType, type Module, type Project, type Source } from "@/mygo";
+import { Boxes, Check, ChevronRight, ChevronsUpDown, FolderKanban, Inbox, Link2, Plus, Search, type LucideIcon } from "lucide-react";
+import { Atlas, events, type ItemStatus, type ItemType, type Module, type Org, type Project, type Source } from "@/mygo";
 import { errorMessage } from "@/lib/api";
 import { projectIcon } from "@/lib/icons";
 import { isComposing } from "@/lib/keys";
-import { nextType, typeInfo, UNSORTED } from "@/lib/labels";
+import { nextType, STATUSES, statusInfo, typeInfo, UNSORTED } from "@/lib/labels";
 import { orderProjects, readProjectSort, stageFaded } from "@/lib/project-sort";
 import { cn } from "@/lib/utils";
 import { Kbd } from "@/components/ui/kbd";
 import { TypeChip } from "@/components/app/item-marks";
 import { AgentIcon } from "@/components/app/agent-icon";
-import { EntityIcon } from "@/components/app/entity-icon";
+import { EntityIcon, orgFallback } from "@/components/app/entity-icon";
 import { SessionPicker } from "@/components/app/session-picker";
 import { rememberSession, sessionLabel, useSessionLook } from "@/state/sessions";
 
@@ -26,12 +26,17 @@ function step<T>(list: T[], current: T, delta: number): T {
   return list[(Math.max(at, 0) + delta + list.length) % list.length]!;
 }
 
-type Picking = "project" | "module" | "session" | null;
+type Picking = "org" | "project" | "module" | "session" | null;
+
+/** The lists Ctrl and a letter open, by the key's code. */
+const PICKER_KEYS: Partial<Record<string, Exclude<Picking, "session" | null>>> = { KeyO: "org", KeyP: "project", KeyM: "module" };
 
 /** What the panel says for a moment after an item is saved. */
 interface Flash {
   key: number;
   where: string;
+  /** The status it was saved in, when not 待办. */
+  status: string;
   count: number;
 }
 
@@ -48,12 +53,18 @@ export function CaptureApp() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectId, setProjectId] = useState(0);
   // The organization whose projects the panel lists: the main window's as
-  // it shows, kept by a draft.
+  // it shows, kept by a draft, switched from the bottom bar. The ref is for
+  // the loaders; the state, for what shows.
   const orgId = useRef(0);
+  const [orgShown, setOrgShown] = useState(0);
+  const [orgs, setOrgs] = useState<Org[]>([]);
   // The modules, with the project they belong to.
   const [loaded, setLoaded] = useState<{ projectId: number; modules: Module[] }>({ projectId: 0, modules: [] });
   const [moduleId, setModuleId] = useState(0);
   const [type, setType] = useState<ItemType>("improve");
+  // The status new items start in: 待办, unless the + of a section of the
+  // main window's queue opened the panel.
+  const [status, setStatus] = useState<ItemStatus>("todo");
   const [title, setTitle] = useState("");
   const [note, setNote] = useState("");
   const [link, setLink] = useState("");
@@ -89,6 +100,7 @@ export function CaptureApp() {
   const loadProjects = useCallback(async (want?: number) => {
     // Not known yet: the settings or the panel showing will tell.
     if (!orgId.current) return;
+    setOrgShown(orgId.current);
     // In the order picked in the main window's sidebar, the finished ones last, as everywhere a project is picked.
     const list = orderProjects(
       (await Atlas.projects()).filter((p) => p.orgId === orgId.current),
@@ -102,6 +114,16 @@ export function CaptureApp() {
     setReady(true);
   }, []);
 
+  /** Fetches the organizations; one that is gone gives way to 个人. */
+  const loadOrgs = useCallback(async () => {
+    const list = await Atlas.orgs();
+    setOrgs(list);
+    if (orgId.current && !list.some((o) => o.id === orgId.current)) {
+      orgId.current = list.find((o) => o.personal)?.id ?? list[0]?.id ?? 0;
+      await loadProjects();
+    }
+  }, [loadProjects]);
+
   useEffect(() => {
     void (async () => {
       try {
@@ -109,6 +131,7 @@ export function CaptureApp() {
         setSessionSource(settings.sessionSource);
         orgId.current = settings.currentOrgId;
         await loadProjects(settings.currentProjectId);
+        await loadOrgs();
       } catch (e) {
         setError(errorMessage(e));
         setReady(true);
@@ -122,19 +145,30 @@ export function CaptureApp() {
       const d = draft.current;
       const fresh = !d.title && !d.note.trim() && !d.link.trim();
       if (fresh) {
-        // A fresh start: the defaults, and the organization and project the app suggests.
-        orgId.current = state.orgId;
+        // A fresh start: the defaults.
         setType("improve");
-        setModuleId(0);
         setNote("");
         setLink("");
         setDetails(false);
       }
-      // A draft keeps the organization, project and module it was written for.
-      void loadProjects(fresh ? state.projectId : undefined).catch((e: unknown) => setError(errorMessage(e)));
+      // The + of a section asks for its project, module and status, over a
+      // draft's; a fresh start takes the organization and project the app
+      // suggests; a draft keeps the place it was written for.
+      const place = state.asked || fresh;
+      if (place) {
+        orgId.current = state.orgId;
+        setModuleId(state.moduleId);
+        setStatus(state.status || "todo");
+      }
+      void loadProjects(place ? state.projectId : undefined).catch((e: unknown) => setError(errorMessage(e)));
+      void loadOrgs().catch(() => {});
       input.current?.focus();
     });
-    const offChanged = events.changed.on(() => void loadProjects().catch(() => {}));
+    const offChanged = events.changed.on((c) => {
+      void loadProjects().catch(() => {});
+      // Organizations change with the list of projects (0).
+      if (c.projectId === 0) void loadOrgs().catch(() => {});
+    });
     const offSettings = events.settingsChanged.on((s) => setSessionSource(s.sessionSource));
     const onFocus = () => input.current?.focus();
     window.addEventListener("focus", onFocus);
@@ -146,7 +180,7 @@ export function CaptureApp() {
       window.removeEventListener("focus", onFocus);
       window.clearTimeout(prefetch);
     };
-  }, [loadProjects]);
+  }, [loadProjects, loadOrgs]);
 
   // The modules of the project picked, fetched again as they change; a
   // module that is gone goes back to none.
@@ -180,6 +214,9 @@ export function CaptureApp() {
   }, [flash]);
 
   const project = projects.find((p) => p.id === projectId);
+  const org = orgs.find((o) => o.id === orgShown);
+  // With one organization there is nothing to switch to: the bar leaves it out.
+  const manyOrgs = orgs.length > 1;
   const modules = loaded.projectId === projectId ? loaded.modules : [];
   const moduleIds = [0, ...modules.map((m) => m.id)];
   const moduleName = modules.find((m) => m.id === moduleId)?.name ?? UNSORTED;
@@ -190,6 +227,15 @@ export function CaptureApp() {
     if (id === projectId) return;
     setProjectId(id);
     setModuleId(0);
+  };
+
+  /** Lists another organization's projects, the first of them picked. */
+  const pickOrg = (id: number) => {
+    if (id === orgId.current) return;
+    orgId.current = id;
+    setModuleId(0);
+    setProjectId(0);
+    void loadProjects().catch((e: unknown) => setError(errorMessage(e)));
   };
 
   const closePicker = () => {
@@ -252,6 +298,7 @@ export function CaptureApp() {
     }
     const saved = { title, note, link, details };
     const where = `${project.name} / ${moduleName}`;
+    const savedStatus = status === "todo" ? "" : statusInfo(status).label;
     setTitle("");
     setNote("");
     setLink("");
@@ -265,12 +312,13 @@ export function CaptureApp() {
         parentId: 0,
         moduleId,
         type,
+        status,
         title: text,
         note: saved.note.trim() ? saved.note.trimEnd() : "",
         deeplink: saved.link.trim(),
       });
       savedCount.current += 1;
-      setFlash({ key: Date.now(), where, count: savedCount.current });
+      setFlash({ key: Date.now(), where, status: savedStatus, count: savedCount.current });
     } catch (e) {
       setError(errorMessage(e));
       const now = draft.current;
@@ -323,7 +371,7 @@ export function CaptureApp() {
     }
   };
 
-  // Ctrl+P and Ctrl+M open the lists from anywhere in the panel.
+  // Ctrl+O, Ctrl+P and Ctrl+M open the lists from anywhere in the panel.
   const onPanelKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (isComposing(e) || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
     if (e.code === "KeyL" && sessionSource) {
@@ -332,10 +380,11 @@ export function CaptureApp() {
       togglePicker("session");
       return;
     }
-    if (e.code !== "KeyP" && e.code !== "KeyM") return;
+    const kind = PICKER_KEYS[e.code];
+    if (!kind || (kind === "org" && !manyOrgs)) return;
     e.preventDefault();
     e.stopPropagation();
-    togglePicker(e.code === "KeyP" ? "project" : "module");
+    togglePicker(kind);
   };
 
   // In the notes and the link, before the editor sees them: Ctrl+Enter
@@ -357,7 +406,14 @@ export function CaptureApp() {
   };
 
   if (ready && projects.length === 0) {
-    return <NoProject onCreate={async (name) => loadProjects((await newProject(name, orgId.current)).id)} />;
+    return (
+      <NoProject
+        org={org}
+        orgs={orgs}
+        onPickOrg={pickOrg}
+        onCreate={async (name) => loadProjects((await newProject(name, orgId.current)).id)}
+      />
+    );
   }
 
   return (
@@ -392,6 +448,7 @@ export function CaptureApp() {
           }}
           onKeyDown={onTitleKey}
         />
+        <StatusChip status={status} onChange={setStatus} />
       </div>
       {error && (
         <p role="alert" className="-mt-2 px-4 pb-2 text-xs text-destructive">
@@ -399,6 +456,17 @@ export function CaptureApp() {
         </p>
       )}
 
+      {picking === "org" && manyOrgs && (
+        <OrgPicker
+          orgs={orgs}
+          value={orgShown}
+          onPick={(id) => {
+            pickOrg(id);
+            closePicker();
+          }}
+          onClose={closePicker}
+        />
+      )}
       {picking === "project" && (
         <Picker
           key="project"
@@ -524,12 +592,27 @@ export function CaptureApp() {
       )}
 
       <footer className="flex h-11 shrink-0 items-center gap-0.5 border-t px-2 text-xs text-muted-foreground">
+        {manyOrgs && (
+          <>
+            <PickButton
+              icon={orgFallback(org?.personal ?? true)}
+              own={org?.icon ?? ""}
+              label={org?.name ?? ""}
+              open={picking === "org"}
+              title="组织：搜索、切换（Ctrl+O）"
+              className="max-w-28"
+              onClick={() => togglePicker("org")}
+            />
+            <ChevronRight className="size-3 shrink-0 text-muted-foreground/40" />
+          </>
+        )}
         <PickButton
           icon={FolderKanban}
           own={project ? projectIcon(project) : ""}
           label={project?.name ?? ""}
           open={picking === "project"}
           title="项目：搜索、切换或新建（Ctrl+P）"
+          className="max-w-40"
           onClick={() => togglePicker("project")}
         />
         <span className="text-muted-foreground/40">/</span>
@@ -539,13 +622,17 @@ export function CaptureApp() {
           label={moduleName}
           open={picking === "module"}
           title="模块：搜索、切换或新建（Ctrl+M）"
+          className="max-w-36"
           onClick={() => togglePicker("module")}
         />
         <div className="ml-auto flex min-w-0 items-center gap-1">
           {flash ? (
             <span key={flash.key} className="flex min-w-0 items-center gap-1.5 pr-2 animate-in duration-200 fade-in-0 slide-in-from-bottom-1">
               <Check className="size-3.5 shrink-0 text-done" />
-              <span className="truncate">已记到 {flash.where}</span>
+              <span className="truncate">
+                已记到 {flash.where}
+                {flash.status && <span className="text-muted-foreground/70"> · {flash.status}</span>}
+              </span>
               {flash.count > 1 && <span className="meta-mono shrink-0">×{flash.count}</span>}
             </span>
           ) : picking ? (
@@ -601,6 +688,35 @@ function Hint({ keys, children, onClick }: { keys: string; children: ReactNode; 
   );
 }
 
+/**
+ * The status the item starts in, at the end of the title row: a click
+ * steps 待办 → 进行中 → 完成. Quiet for 待办, in the status's color else.
+ */
+function StatusChip({ status, onChange }: { status: ItemStatus; onChange(s: ItemStatus): void }) {
+  const info = statusInfo(status);
+  const Icon = info.icon;
+  const next = STATUSES[(STATUSES.findIndex((x) => x.value === status) + 1) % STATUSES.length]!;
+  return (
+    <button
+      type="button"
+      tabIndex={-1}
+      data-capture-status={status}
+      onMouseDown={keepFocus}
+      onClick={() => onChange(next.value)}
+      title={`新改进点的状态：${info.label}，点击改为${next.label}`}
+      className={cn(
+        "flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-[color,background-color,box-shadow,transform] duration-150 active:scale-95",
+        status === "todo"
+          ? "text-muted-foreground hover:bg-muted hover:text-foreground"
+          : cn("signal-chip", status === "doing" ? "[--chip:var(--doing)]" : "[--chip:var(--done)]"),
+      )}
+    >
+      <Icon key={status} className="size-3.5 animate-in zoom-in-50 duration-200" />
+      {info.label}
+    </button>
+  );
+}
+
 interface PickButtonProps {
   icon: LucideIcon;
   /** The project's or module's own icon, "" for icon. */
@@ -608,11 +724,13 @@ interface PickButtonProps {
   label: string;
   open: boolean;
   title: string;
+  /** Its widest, such as max-w-40. */
+  className?: string;
   onClick(): void;
 }
 
-/** The project or the module in the bottom bar; a click opens its list. */
-function PickButton({ icon, own, label, open, title, onClick }: PickButtonProps) {
+/** The organization, the project or the module in the bottom bar; a click opens its list. */
+function PickButton({ icon, own, label, open, title, className, onClick }: PickButtonProps) {
   return (
     <button
       type="button"
@@ -622,8 +740,9 @@ function PickButton({ icon, own, label, open, title, onClick }: PickButtonProps)
       onMouseDown={keepFocus}
       onClick={onClick}
       className={cn(
-        "flex h-7 max-w-52 min-w-0 items-center gap-1.5 rounded-md px-2 font-medium text-foreground/80 transition-colors duration-100 hover:bg-muted hover:text-foreground",
+        "flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2 font-medium text-foreground/80 transition-colors duration-100 hover:bg-muted hover:text-foreground",
         open && "bg-muted text-foreground",
+        className,
       )}
     >
       <EntityIcon icon={own} fallback={icon} className="size-3.5 text-muted-foreground" />
@@ -650,8 +769,8 @@ interface PickerProps {
   choices: Choice[];
   value: number;
   onPick(id: number): void;
-  /** Creates a choice of this name and picks it; rejects with what went wrong. */
-  onCreate(name: string): Promise<void>;
+  /** Creates a choice of this name and picks it; rejects with what went wrong. Without it the list only picks. */
+  onCreate?(name: string): Promise<void>;
   onClose(): void;
 }
 
@@ -671,7 +790,7 @@ function Picker({ what, choices, value, onPick, onCreate, onClose }: PickerProps
   const q = query.trim();
   const lower = q.toLowerCase();
   const shown = q ? choices.filter((c) => c.name.toLowerCase().includes(lower)) : choices;
-  const canCreate = q !== "" && !choices.some((c) => c.name.toLowerCase() === lower);
+  const canCreate = !!onCreate && q !== "" && !choices.some((c) => c.name.toLowerCase() === lower);
   const rows = shown.length + (canCreate ? 1 : 0);
   const at = rows === 0 ? -1 : Math.min(active, rows - 1);
 
@@ -686,6 +805,7 @@ function Picker({ what, choices, value, onPick, onCreate, onClose }: PickerProps
       onPick(choice.id);
       return;
     }
+    if (!onCreate) return;
     setBusy(true);
     try {
       await onCreate(q);
@@ -746,8 +866,8 @@ function Picker({ what, choices, value, onPick, onCreate, onClose }: PickerProps
           autoFocus
           value={query}
           maxLength={60}
-          aria-label={`搜索或新建${what}`}
-          placeholder={`搜索或新建${what}`}
+          aria-label={onCreate ? `搜索或新建${what}` : `搜索${what}`}
+          placeholder={onCreate ? `搜索或新建${what}` : `搜索${what}`}
           className="h-full min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground/60"
           onChange={(e) => {
             setQuery(e.target.value);
@@ -791,9 +911,27 @@ function Picker({ what, choices, value, onPick, onCreate, onClose }: PickerProps
             </>,
             "create",
           )}
-        {rows === 0 && <p className="px-2.5 py-2 text-xs text-muted-foreground">还没有{what}，输入名字新建一个</p>}
+        {rows === 0 && (
+          <p className="px-2.5 py-2 text-xs text-muted-foreground">
+            {onCreate ? `还没有${what}，输入名字新建一个` : `没有匹配的${what}`}
+          </p>
+        )}
       </div>
     </div>
+  );
+}
+
+/** The list of organizations to switch to: it picks, it does not create. */
+function OrgPicker({ orgs, value, onPick, onClose }: { orgs: Org[]; value: number; onPick(id: number): void; onClose(): void }) {
+  return (
+    <Picker
+      key="org"
+      what="组织"
+      choices={orgs.map((o) => ({ id: o.id, name: o.name, icon: orgFallback(o.personal), own: o.icon }))}
+      value={value}
+      onPick={onPick}
+      onClose={onClose}
+    />
   );
 }
 
@@ -802,11 +940,22 @@ function newProject(name: string, orgId: number) {
   return Atlas.addProject({ name, folderPath: "", icon: "", orgId, stage: "planning" });
 }
 
-/** What the panel shows before the organization has any project: a field to create the first. */
-function NoProject({ onCreate }: { onCreate(name: string): Promise<void> }) {
+interface NoProjectProps {
+  org: Org | undefined;
+  orgs: Org[];
+  onPickOrg(id: number): void;
+  onCreate(name: string): Promise<void>;
+}
+
+/**
+ * What the panel shows before the organization has any project: a field
+ * to create the first, and the organization, to switch to another.
+ */
+function NoProject({ org, orgs, onPickOrg, onCreate }: NoProjectProps) {
   const [name, setName] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [picking, setPicking] = useState(false);
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const focus = () => field.current?.focus();
@@ -828,7 +977,16 @@ function NoProject({ onCreate }: { onCreate(name: string): Promise<void> }) {
   };
 
   return (
-    <div className="flex flex-col bg-background text-foreground" data-capture-ready="">
+    <div
+      className="flex flex-col bg-background text-foreground"
+      data-capture-ready=""
+      onKeyDownCapture={(e) => {
+        if (isComposing(e) || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.code !== "KeyO" || orgs.length < 2) return;
+        e.preventDefault();
+        e.stopPropagation();
+        setPicking((v) => !v);
+      }}
+    >
       <div className="flex h-14 items-center gap-3 px-4">
         <FolderKanban className="size-5 shrink-0 text-muted-foreground" />
         <input
@@ -836,7 +994,7 @@ function NoProject({ onCreate }: { onCreate(name: string): Promise<void> }) {
           value={name}
           maxLength={60}
           aria-label="新项目的名字"
-          placeholder="还没有项目：输入名字，新建第一个项目"
+          placeholder={org && orgs.length > 1 ? `「${org.name}」还没有项目：输入名字，新建第一个项目` : "还没有项目：输入名字，新建第一个项目"}
           className="h-9 min-w-0 flex-1 bg-transparent text-lg outline-none placeholder:text-muted-foreground/60"
           onChange={(e) => {
             setName(e.target.value);
@@ -862,8 +1020,38 @@ function NoProject({ onCreate }: { onCreate(name: string): Promise<void> }) {
           {error}
         </p>
       )}
+      {picking && orgs.length > 1 && (
+        <OrgPicker
+          orgs={orgs}
+          value={org?.id ?? 0}
+          onPick={(id) => {
+            setPicking(false);
+            onPickOrg(id);
+            field.current?.focus();
+          }}
+          onClose={() => {
+            setPicking(false);
+            field.current?.focus();
+          }}
+        />
+      )}
       <footer className="flex h-11 items-center gap-1 border-t px-2 text-xs text-muted-foreground">
-        <span className="px-2">新建后就能在这里快速记录</span>
+        {orgs.length > 1 ? (
+          <PickButton
+            icon={orgFallback(org?.personal ?? true)}
+            own={org?.icon ?? ""}
+            label={org?.name ?? ""}
+            open={picking}
+            title="组织：搜索、切换（Ctrl+O）"
+            className="max-w-40"
+            onClick={() => {
+              setPicking((v) => !v);
+              if (picking) field.current?.focus();
+            }}
+          />
+        ) : (
+          <span className="px-2">新建后就能在这里快速记录</span>
+        )}
         <div className="ml-auto flex items-center gap-1">
           <Hint keys="Enter" onClick={() => void create()}>
             新建

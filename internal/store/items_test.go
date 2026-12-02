@@ -35,6 +35,25 @@ func TestCreateItem(t *testing.T) {
 	}
 }
 
+func TestCreateItemWithStatus(t *testing.T) {
+	s, _ := newStore(t)
+	p := must(s.CreateProject("规则恐怖"))
+	doing := must(s.CreateItem(NewItem{ProjectID: p.ID, Title: "正在做", Status: StatusDoing}))
+	if doing.Status != StatusDoing || doing.StartedAt != doing.CreatedAt || doing.DoneAt != 0 {
+		t.Fatalf("doing = %+v", doing)
+	}
+	done := must(s.CreateItem(NewItem{ProjectID: p.ID, Title: "做完了", Status: StatusDone}))
+	if done.Status != StatusDone || done.DoneAt != done.CreatedAt || done.StartedAt != 0 {
+		t.Fatalf("done = %+v", done)
+	}
+	// Reopened, an item created done goes to do: it never started.
+	if back := must(s.ReopenItem(done.ID)); back.Status != StatusTodo {
+		t.Fatalf("reopened = %+v", back)
+	}
+	_, err := s.CreateItem(NewItem{ProjectID: p.ID, Title: "x", Status: "later"})
+	wantUserErr(t, err, "未知的状态")
+}
+
 func TestCreateItemRejects(t *testing.T) {
 	s, _ := newStore(t)
 	p := must(s.CreateProject("规则恐怖"))

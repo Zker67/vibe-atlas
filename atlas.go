@@ -63,6 +63,15 @@ type CaptureState struct {
 	// captured into, else the first; 0 when the organization has no
 	// project.
 	ProjectID int64 `json:"projectId"`
+	// ModuleID is the module of ProjectID new items go to, 0 for none.
+	ModuleID int64 `json:"moduleId"`
+	// Status is the status new items start in: todo, unless the panel was
+	// opened from a section of the queue.
+	Status store.ItemStatus `json:"status"`
+	// Asked is true when the main window opened the panel for this place,
+	// with the + of a section: it then wins over the place a draft was
+	// written for.
+	Asked bool `json:"asked"`
 }
 
 // Theme is the appearance the user chose.
@@ -1488,8 +1497,14 @@ func (a *Atlas) OpenDataFolder() error {
 func (a *Atlas) captureState() CaptureState {
 	db, err := a.store()
 	if err != nil {
-		return CaptureState{}
+		return CaptureState{Status: store.StatusTodo}
 	}
+	st := a.captureStateIn(db)
+	st.Status = store.StatusTodo
+	return st
+}
+
+func (a *Atlas) captureStateIn(db *store.Store) CaptureState {
 	org := a.currentOrg(db)
 	projects, err := db.Projects()
 	if err != nil {
@@ -1526,6 +1541,30 @@ func (a *Atlas) CaptureItem(item store.NewItem) (store.Item, error) {
 		_ = db.SetSetting(keyLastCapture, strconv.FormatInt(it.ProjectID, 10))
 	}
 	return it, nil
+}
+
+// OpenCapture shows the quick capture panel set to add items to the
+// project, module (0 for none) and status given, as the + on a section of
+// the queue does. The project must exist; its organization is the one the
+// panel lists.
+func (a *Atlas) OpenCapture(projectID, moduleID int64, status store.ItemStatus) error {
+	db, err := a.store()
+	if err != nil {
+		return err
+	}
+	p, err := db.Project(projectID)
+	if err != nil {
+		return err
+	}
+	switch status {
+	case "":
+		status = store.StatusTodo
+	case store.StatusTodo, store.StatusDoing, store.StatusDone:
+	default:
+		return fmt.Errorf("未知的状态：%s", status)
+	}
+	a.app.showCaptureAt(CaptureState{OrgID: p.OrgID, ProjectID: p.ID, ModuleID: moduleID, Status: status, Asked: true})
+	return nil
 }
 
 // HideCapture hides the quick capture panel.

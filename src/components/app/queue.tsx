@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
@@ -30,13 +31,15 @@ import {
   Inbox,
   Link2,
   ListChecks,
+  NotebookPen,
   Pause,
   Play,
+  Plus,
   RotateCcw,
   Trash2,
   X,
 } from "lucide-react";
-import type { Item, ItemStatus, ItemType } from "@/mygo";
+import type { Item, ItemStatus, ItemType, Session } from "@/mygo";
 import { useFlip } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { isComposing } from "@/lib/keys";
@@ -49,6 +52,8 @@ import { depIndex, waitingFor } from "@/lib/deps";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { Scroller } from "@/components/ui/scroller";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { MarkdownEditor } from "@/components/editor/markdown-editor";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -65,6 +70,7 @@ import {
 } from "@/components/ui/context-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
+  captureInto,
   clearFilters,
   copyItem,
   copyItems,
@@ -83,6 +89,7 @@ import {
   moveItemsToProject,
   newChildTaken,
   openDeeplink,
+  openLink,
   reopenItem,
   reopenItems,
   reopenStatus,
@@ -109,8 +116,9 @@ import {
 } from "@/state/atlas";
 import { PURGE_KEY, purgeKeyDown, usePurgeKey } from "@/lib/purge-key";
 import { askConfirm } from "@/state/dialogs";
-import { sessionLabel, useSessionLook } from "@/state/sessions";
+import { rememberSession, sessionLabel, useSessionLook } from "@/state/sessions";
 import { AgentIcon } from "./agent-icon";
+import { SessionPicker } from "./session-picker";
 import { IconButton } from "./icon-button";
 import { StatusButton, TypeChip, TypeIcon } from "./item-marks";
 
@@ -1047,7 +1055,7 @@ function QueueSection({ section, count, collapsible, empty, children }: QueueSec
         target && "bg-primary/5 shadow-[inset_0_0_0_1.5px_var(--primary)]",
       )}
     >
-      <h2 data-flip={`section-${section}`} className="flex items-center">
+      <h2 data-flip={`section-${section}`} className="group/head flex items-center">
         {collapsible ? (
           <button
             type="button"
@@ -1060,11 +1068,24 @@ function QueueSection({ section, count, collapsible, empty, children }: QueueSec
         ) : (
           <span className={head}>{title}</span>
         )}
-        {target && (
+        {target ? (
           <span className="ml-auto mr-2 flex h-5 items-center rounded-full bg-primary px-2 text-xs font-medium text-primary-foreground shadow-md animate-in fade-in-0 zoom-in-90 duration-150">
             {changes === 0 && toTop && info.dropTop ? info.dropTop : info.drop}
             {changes > 1 && <span className="meta-mono ml-1 opacity-80">· {changes} 条</span>}
           </span>
+        ) : (
+          !dragging && (
+            <IconButton
+              label={`新增到「${info.title}」`}
+              shortcut="快速记录"
+              size="icon-xs"
+              data-section-add={section}
+              className="mr-1 ml-auto text-muted-foreground/60 transition-[color,background-color,transform] duration-150 group-hover/head:text-muted-foreground hover:text-foreground active:scale-90"
+              onClick={() => captureInto(section)}
+            >
+              <Plus />
+            </IconButton>
+          )
         )}
       </h2>
       {open && !empty && <div className="flex flex-col animate-in fade-in-0 slide-in-from-top-1 duration-200">{children}</div>}
@@ -1818,10 +1839,28 @@ function DraftRow({ after, depth, nested }: { after: Item; depth: number; nested
 
 // ---- Adding ----
 
+/** A key and what it does, which a click does too; for the hints under the details. */
+function KeyHint({ keys, children, onClick }: { keys: string; children: ReactNode; onClick(): void }) {
+  return (
+    <button
+      type="button"
+      tabIndex={-1}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={onClick}
+      className="flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 transition-colors duration-100 hover:bg-muted hover:text-foreground"
+    >
+      <Kbd>{keys}</Kbd>
+      {children}
+    </button>
+  );
+}
+
 /**
  * The field under the queue: a title and Enter add an item to do. After
  * 「添加子改进点」 in an item's menu, it adds children to that item, in its
- * module, until Escape or the × on the mark of the parent.
+ * module, until Escape or the × on the mark of the parent. Shift+Enter
+ * opens the details under the title, Markdown notes and a link, as in
+ * quick capture; Ctrl+Enter saves from there, Escape goes back to the title.
  */
 function NewItemInput() {
   const typeFilter = useAtlas((s) => s.typeFilter);
@@ -1830,10 +1869,34 @@ function NewItemInput() {
   const focusSignal = useAtlas((s) => s.focusNewItem);
   const parentId = useAtlas((s) => s.newChildFor);
   const parent = useAtlas((s) => (s.newChildFor ? s.items.find((i) => i.id === s.newChildFor) : undefined));
+  // Sessions to pick a link from, once a source is set in the settings.
+  const sessionSource = useAtlas((s) => s.settings?.sessionSource ?? "");
+  const folder = useAtlas((s) => s.projects.find((p) => p.id === s.projectId)?.folderPath ?? "");
   const [title, setTitle] = useState("");
   const [type, setType] = useState<ItemType>(typeFilter === "all" ? "improve" : typeFilter);
+  const [note, setNote] = useState("");
+  const [link, setLink] = useState("");
+  const [details, setDetails] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const [linkFocused, setLinkFocused] = useState(false);
+  const linkSession = useSessionLook(link);
   const [error, setError] = useState("");
   const input = useRef<HTMLInputElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  // The draft, for a save that failed and for the cleanup of the data
+  // folder, which keeps the pictures and files of a note not saved yet
+  // (storage.go asks for it).
+  const draft = useRef({ note, link });
+  useEffect(() => {
+    draft.current = { note, link };
+  }, [note, link]);
+  useEffect(() => {
+    const g = globalThis as { atlasDraftNote?: () => string };
+    g.atlasDraftNote = () => draft.current.note;
+    return () => {
+      delete g.atlasDraftNote;
+    };
+  }, []);
 
   // New items take the kind and the module the queue shows.
   const [seenFilter, setSeenFilter] = useState(typeFilter);
@@ -1861,15 +1924,48 @@ function NewItemInput() {
 
   const moduleId = typeof moduleFilter === "number" ? moduleFilter : 0;
   const moduleName = moduleFilter === "all" ? "" : moduleFilter === 0 ? UNSORTED : (modules.find((m) => m.id === moduleFilter)?.name ?? "");
+  const empty = !note.trim() && !link.trim();
+
+  const focusTitle = () => input.current?.focus();
+  /** Opens the details and goes to the notes; the editor takes the keys as it mounts. */
+  const openDetails = () => {
+    if (!details) {
+      setDetails(true);
+      return;
+    }
+    box.current?.querySelector<HTMLElement>(".cm-content")?.focus();
+  };
+  /** Back to the title; empty details fold away. */
+  const leaveDetails = () => {
+    setPicking(false);
+    if (empty) setDetails(false);
+    focusTitle();
+  };
+  const toggleDetails = () => {
+    if (details && empty) leaveDetails();
+    else openDetails();
+  };
 
   // The field clears at once, so the next title can follow without waiting;
-  // a title that failed to save comes back unless another was typed since.
+  // a draft that failed to save comes back unless another was begun since.
   const submit = async () => {
     const text = title.trim();
-    if (!text) return;
+    if (!text) {
+      focusTitle();
+      return;
+    }
+    const saved = { note, link };
     setTitle("");
+    setNote("");
+    setLink("");
+    setDetails(false);
+    setPicking(false);
+    focusTitle();
     try {
-      const item = await createItem(text, type, parent ? parent.moduleId : moduleId, parent?.id);
+      const item = await createItem(text, type, parent ? parent.moduleId : moduleId, parent?.id, {
+        note: saved.note.trim() ? saved.note.trimEnd() : "",
+        deeplink: saved.link.trim(),
+      });
       setError("");
       const s = useAtlas.getState();
       if (matchesFilters(item, s.typeFilter, s.moduleFilter) && matchesStatus(item, s.statusFilter)) {
@@ -1884,86 +1980,241 @@ function NewItemInput() {
     } catch (e) {
       setError(errorMessage(e));
       setTitle((now) => now || text);
+      if (!draft.current.note && !draft.current.link && (saved.note.trim() || saved.link.trim())) {
+        setNote(saved.note);
+        setLink(saved.link);
+        setDetails(true);
+      }
+    }
+  };
+
+  const pickSession = (session: Session) => {
+    rememberSession(session);
+    setLink(session.link);
+    setError("");
+    setPicking(false);
+    focusTitle();
+  };
+
+  // In the notes and the link, before the editor sees them: Ctrl+Enter
+  // saves, Escape goes back to the title. The list of sessions, whose keys
+  // pass here from its portal, handles its own.
+  const onDetailsKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (picking) return;
+    if (isComposing(e)) {
+      if (e.key === "Escape") e.preventDefault();
+      return;
+    }
+    const mod = e.ctrlKey || e.metaKey;
+    if (e.key === "Enter" && mod) {
+      e.preventDefault();
+      e.stopPropagation();
+      void submit();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      leaveDetails();
+    } else if (mod && !e.shiftKey && !e.altKey && e.code === "KeyL" && sessionSource) {
+      e.preventDefault();
+      e.stopPropagation();
+      setPicking(true);
     }
   };
 
   return (
     <div className="shrink-0 border-t px-3 py-2.5">
       <div
+        ref={box}
+        data-queue-new=""
         className={cn(
-          "group/new flex h-9 items-center gap-2 rounded-lg border bg-background px-2 transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/30",
+          "group/new flex flex-col overflow-hidden rounded-lg border bg-background transition-[border-color,box-shadow] duration-200 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/30",
+          details && "shadow-lg shadow-black/10",
           error && "border-destructive",
         )}
+        onBlur={(e) => {
+          // Empty details fold as the keyboard leaves the field for elsewhere.
+          if (picking || box.current?.contains(e.relatedTarget as Node | null)) return;
+          if (details && empty) setDetails(false);
+        }}
       >
-        {parent && (
+        <div className="flex h-9 shrink-0 items-center gap-2 px-2">
+          {parent && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span className="flex h-6 max-w-36 shrink-0 items-center gap-1 rounded-md bg-muted pr-0.5 pl-1.5 text-xs text-muted-foreground">
+                  <CornerDownRight className="size-3 shrink-0" />
+                  <span className="truncate">{parent.title}</span>
+                  <button
+                    type="button"
+                    aria-label="不再添加子改进点"
+                    className="grid size-4 shrink-0 place-items-center rounded-sm transition-colors hover:bg-accent hover:text-foreground"
+                    onClick={() => {
+                      newChildTaken();
+                      input.current?.focus();
+                    }}
+                  >
+                    <X className="size-3" />
+                  </button>
+                </span>
+              </TooltipTrigger>
+              <TooltipContent>
+                添加为「{parent.title}」的子改进点<span className="ml-1.5 opacity-60">Esc 取消</span>
+              </TooltipContent>
+            </Tooltip>
+          )}
           <Tooltip>
             <TooltipTrigger asChild>
-              <span className="flex h-6 max-w-36 shrink-0 items-center gap-1 rounded-md bg-muted pr-0.5 pl-1.5 text-xs text-muted-foreground">
-                <CornerDownRight className="size-3 shrink-0" />
-                <span className="truncate">{parent.title}</span>
-                <button
-                  type="button"
-                  aria-label="不再添加子改进点"
-                  className="grid size-4 shrink-0 place-items-center rounded-sm transition-colors hover:bg-accent hover:text-foreground"
-                  onClick={() => {
-                    newChildTaken();
-                    input.current?.focus();
-                  }}
-                >
-                  <X className="size-3" />
-                </button>
-              </span>
+              <button type="button" className="shrink-0 rounded-md" onClick={() => setType(nextType(type))}>
+                <TypeChip type={type} />
+              </button>
             </TooltipTrigger>
             <TooltipContent>
-              添加为「{parent.title}」的子改进点<span className="ml-1.5 opacity-60">Esc 取消</span>
+              切换类型<span className="ml-1.5 opacity-60">Tab</span>
             </TooltipContent>
           </Tooltip>
-        )}
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button type="button" className="shrink-0 rounded-md" onClick={() => setType(nextType(type))}>
-              <TypeChip type={type} />
-            </button>
-          </TooltipTrigger>
-          <TooltipContent>
-            切换类型<span className="ml-1.5 opacity-60">Tab</span>
-          </TooltipContent>
-        </Tooltip>
-        <input
-          ref={input}
-          value={title}
-          maxLength={300}
-          placeholder={parent ? "子改进点的标题，按 Enter 添加" : "记一条改进点，按 Enter 保存"}
-          aria-label={parent ? "新子改进点的标题" : "新改进点的标题"}
-          aria-invalid={!!error}
-          className="h-full min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground"
-          onChange={(e) => {
-            setTitle(e.target.value);
-            setError("");
-          }}
-          onKeyDown={(e) => {
-            if (isComposing(e)) return;
-            if (e.key === "Enter") {
-              e.preventDefault();
-              void submit();
-            } else if (e.key === "Tab") {
-              e.preventDefault();
-              setType(nextType(type, e.shiftKey));
-            } else if (e.key === "Escape") {
-              e.preventDefault();
+          <input
+            ref={input}
+            value={title}
+            maxLength={300}
+            placeholder={parent ? "子改进点的标题，按 Enter 添加" : "记一条改进点，按 Enter 保存，Shift+Enter 写详情"}
+            aria-label={parent ? "新子改进点的标题" : "新改进点的标题"}
+            aria-invalid={!!error}
+            className="h-full min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground"
+            onChange={(e) => {
+              setTitle(e.target.value);
               setError("");
-              if (parent) newChildTaken();
-              else input.current?.blur();
-            }
-          }}
-        />
-        {moduleName && !parent && (
-          <span className="flex max-w-40 shrink-0 items-center gap-1 text-xs text-muted-foreground">
-            <Boxes className="size-3 shrink-0" />
-            <span className="truncate">{moduleName}</span>
-          </span>
+            }}
+            onKeyDown={(e) => {
+              if (isComposing(e)) return;
+              if (e.key === "Enter") {
+                e.preventDefault();
+                if (e.shiftKey) openDetails();
+                else void submit();
+              } else if (e.key === "Tab") {
+                e.preventDefault();
+                setType(nextType(type, e.shiftKey));
+              } else if (e.key === "Escape") {
+                e.preventDefault();
+                setError("");
+                if (details && empty) setDetails(false);
+                else if (parent) newChildTaken();
+                else input.current?.blur();
+              } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.code === "KeyL" && sessionSource) {
+                e.preventDefault();
+                setDetails(true);
+                setPicking(true);
+              }
+            }}
+          />
+          {moduleName && !parent && (
+            <span className="flex max-w-40 shrink-0 items-center gap-1 text-xs text-muted-foreground">
+              <Boxes className="size-3 shrink-0" />
+              <span className="truncate">{moduleName}</span>
+            </span>
+          )}
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                aria-label="详情：备注和链接"
+                aria-expanded={details}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={toggleDetails}
+                className={cn(
+                  "grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground transition-[color,background-color,opacity] duration-150 hover:bg-muted hover:text-foreground",
+                  details ? "bg-muted text-foreground" : "opacity-0 group-hover/new:opacity-100 group-focus-within/new:opacity-100",
+                )}
+              >
+                <NotebookPen className="size-3.5" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent>
+              详情：备注和链接<span className="ml-1.5 opacity-60">Shift+Enter</span>
+            </TooltipContent>
+          </Tooltip>
+          <Kbd className="group-focus-within/new:hidden">N</Kbd>
+        </div>
+
+        {details && (
+          <div
+            data-queue-new-details=""
+            className="flex flex-col border-t animate-in fade-in-0 slide-in-from-bottom-1 duration-200"
+            onKeyDownCapture={onDetailsKey}
+          >
+            <MarkdownEditor
+              value={note}
+              onChange={setNote}
+              onOpenLink={openLink}
+              placeholder="补充备注，支持 Markdown；输入 / 插入格式，可以粘贴截图"
+              autoFocus
+              className="draft-note px-3 pt-1.5"
+            />
+            <div className="mx-3 flex h-9 items-center gap-2 border-t border-dashed text-muted-foreground">
+              {linkSession ? <AgentIcon agent={linkSession.agent} /> : <Link2 className="size-3.5 shrink-0" />}
+              <span className="relative flex h-full min-w-0 flex-1">
+                <input
+                  value={link}
+                  spellCheck={false}
+                  aria-label="deeplink"
+                  placeholder="deeplink（可选）：AI 对话、文件或网页的链接"
+                  className={cn(
+                    "h-full min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground/60",
+                    linkSession && !linkFocused && "text-transparent",
+                  )}
+                  onFocus={() => setLinkFocused(true)}
+                  onBlur={() => setLinkFocused(false)}
+                  onChange={(e) => {
+                    setLink(e.target.value);
+                    setError("");
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !isComposing(e)) {
+                      e.preventDefault();
+                      void submit();
+                    }
+                  }}
+                />
+                {/* A link to a session shows its name; the link itself shows while it is edited. */}
+                {linkSession && !linkFocused && (
+                  <span className="pointer-events-none absolute inset-0 flex items-center truncate text-sm text-foreground">
+                    {sessionLabel(linkSession)}
+                  </span>
+                )}
+              </span>
+              {sessionSource && (
+                <Popover open={picking} onOpenChange={setPicking}>
+                  <PopoverTrigger asChild>
+                    <button
+                      type="button"
+                      title="选择会话（Ctrl+L）"
+                      onMouseDown={(e) => e.preventDefault()}
+                      className={cn(
+                        "flex h-6 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs transition-colors duration-100 hover:bg-muted hover:text-foreground",
+                        picking && "bg-muted text-foreground",
+                      )}
+                    >
+                      <AgentIcon agent={sessionSource} className="size-3" />
+                      选择会话
+                    </button>
+                  </PopoverTrigger>
+                  <PopoverContent side="top" align="end" className="w-[26rem] gap-0 p-0 pt-0.5">
+                    <SessionPicker source={sessionSource} folder={folder} onPick={pickSession} onClose={() => setPicking(false)} />
+                  </PopoverContent>
+                </Popover>
+              )}
+            </div>
+            <div className="flex h-8 items-center gap-0.5 border-t bg-muted/30 px-1.5 text-xs text-muted-foreground">
+              <span className="truncate px-1.5">{parent ? `子改进点 · ${parent.title}` : moduleName ? `记到 ${moduleName}` : "记到待办"}</span>
+              <span className="ml-auto" />
+              <KeyHint keys="Esc" onClick={leaveDetails}>
+                返回标题
+              </KeyHint>
+              <KeyHint keys="Ctrl+Enter" onClick={() => void submit()}>
+                保存
+              </KeyHint>
+            </div>
+          </div>
         )}
-        <Kbd className="group-focus-within/new:hidden">N</Kbd>
       </div>
       {error && <p className="mt-1 px-1 text-xs text-destructive">{error}</p>}
     </div>

@@ -798,8 +798,14 @@ export function moveModule(id: number, overId: number) {
  * Adds an item to the open project, under parentId unless it is 0. Throws
  * its error, for the field to show.
  */
-export async function createItem(title: string, type: ItemType, moduleId: number, parentId = 0): Promise<Item> {
-  const item = await Atlas.createItem({ projectId: get().projectId, parentId, moduleId, type, title });
+/** What a new item may start with besides its title: notes and a link, "" for none. */
+export interface ItemExtras {
+  note?: string;
+  deeplink?: string;
+}
+
+export async function createItem(title: string, type: ItemType, moduleId: number, parentId = 0, extras: ItemExtras = {}): Promise<Item> {
+  const item = await Atlas.createItem({ projectId: get().projectId, parentId, moduleId, type, title, ...extras });
   mergeItem(item);
   if (parentId) {
     expand([parentId]);
@@ -807,6 +813,17 @@ export async function createItem(title: string, type: ItemType, moduleId: number
     void refresh();
   }
   return item;
+}
+
+/**
+ * Opens quick capture to add items to the project open, in the status
+ * given and the module the queue is filtered to (none otherwise): the + of
+ * a section of the queue.
+ */
+export function captureInto(status: ItemStatus) {
+  const { projectId, moduleFilter } = get();
+  if (!projectId) return;
+  void runOk(Atlas.openCapture(projectId, typeof moduleFilter === "number" ? moduleFilter : 0, status));
 }
 
 /** Applies a change to an item and merges the result; shows errors. */

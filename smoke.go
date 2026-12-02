@@ -120,6 +120,12 @@ func (a *app) smokeTest(main, capture *mygo.Window) {
 		finish(err, "capture panel")
 		return
 	}
+	added, err := a.smokeSectionAdd(main, capture)
+	report["sectionAdd"] = added
+	if err != nil {
+		finish(err, "adding from a section and the field under the queue")
+		return
+	}
 
 	// The effects are off out of the box; turned on, the main window loads
 	// the background picked, and quick capture never does.
