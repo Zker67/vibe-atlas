@@ -24,7 +24,7 @@ import {
 import { errorMessage, run, runOk } from "@/lib/api";
 import { brokenByMove } from "@/lib/deps";
 import { stageInfo } from "@/lib/labels";
-import { orderProjects } from "@/lib/project-sort";
+import { orderProjects, PROJECT_SORTS } from "@/lib/project-sort";
 import {
   ancestors,
   applyMove,
@@ -37,7 +37,7 @@ import {
   type QueueTrees,
   type TreeNode,
 } from "@/lib/tree";
-import { useSidebar } from "@/state/sidebar";
+import { resetModulesOpen, setProjectSort, useSidebar } from "@/state/sidebar";
 
 /**
  * What the panel shows: the open project's queue, flow chart or overview,
@@ -61,6 +61,8 @@ interface AtlasState {
   /** The project open, one of the organization's; 0 when there is none. */
   projectId: number;
   modules: Module[];
+  /** The project whose modules are fetched: until it is projectId, modules is not yet its. */
+  modulesOf: number;
   /** The project's items: doing, to do in the user's order, then done. */
   items: Item[];
   /** The prerequisites between the project's items: each toId waits for its fromId. */
@@ -137,6 +139,7 @@ export const useAtlas = create<AtlasState>(() => ({
   projects: [],
   projectId: 0,
   modules: [],
+  modulesOf: 0,
   items: [],
   deps: [],
   overview: null,
@@ -275,6 +278,7 @@ async function load() {
     ...fresh,
     projectId,
     modules,
+    modulesOf: projectId,
     items,
     deps,
     overview: overview ?? (s.overview?.projectId === projectId ? s.overview : null),
@@ -322,14 +326,14 @@ export function openProject(id: number) {
   }
   if (id === get().projectId) return;
   rememberProject(get().orgId, id);
-  set({ projectId: id, ...only(0), typeFilter: "all", moduleFilter: "all", statusFilter: "all", overview: null, modules: [], items: [], deps: [] });
+  set({ projectId: id, ...only(0), typeFilter: "all", moduleFilter: "all", statusFilter: "all", overview: null, modules: [], modulesOf: 0, items: [], deps: [] });
   void Atlas.setCurrentProject(id);
   void refresh();
 }
 
 /** Leaves no project open, as in an organization without projects. */
 function closeProject() {
-  set({ projectId: 0, ...only(0), typeFilter: "all", moduleFilter: "all", statusFilter: "all", overview: null, modules: [], items: [], deps: [] });
+  set({ projectId: 0, ...only(0), typeFilter: "all", moduleFilter: "all", statusFilter: "all", overview: null, modules: [], modulesOf: 0, items: [], deps: [] });
   void Atlas.setCurrentProject(0);
   void refresh();
 }
@@ -714,17 +718,29 @@ export async function deleteOrg(id: number) {
   toast.success(moved > 0 ? `已删除，${moved} 个项目移到了「${personal?.name ?? "个人"}」` : "已删除");
 }
 
-/** Moves a project before or after another, as dragged in the sidebar. */
+/**
+ * Moves a project before or after another, as dragged in the sidebar. The
+ * order dragged in is the one shown; sorted by stage or name, it becomes
+ * the user's own with this move, and the sort turns to 自定义, which the
+ * toast can turn back.
+ */
 export function moveProject(id: number, overId: number) {
-  const ids = get().projects.map((p) => p.id);
+  const sort = useSidebar.getState().projectSort;
+  const ids = orderProjects(get().projects, sort).map((p) => p.id);
   const order = arrayMove(ids, ids.indexOf(id), ids.indexOf(overId));
   set((s) => ({ projects: order.map((pid) => s.projects.find((p) => p.id === pid)!) }));
   void runOk(Atlas.reorderProjects(order));
+  if (sort === "custom") return;
+  setProjectSort("custom");
+  const was = PROJECT_SORTS.find((s) => s.value === sort)?.label ?? "";
+  toast("项目排序已切到「自定义」", { action: { label: `回到${was}`, onClick: () => setProjectSort(sort) } });
 }
 
 export async function createModule(name: string): Promise<Module> {
   const m = await Atlas.createModule(get().projectId, name);
   set((s) => ({ modules: [...s.modules, m] }));
+  // The new module shows: a project with modules has them open, unless folded again.
+  resetModulesOpen(get().projectId);
   return m;
 }
 

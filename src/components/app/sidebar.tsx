@@ -4,6 +4,7 @@ import {
   ArrowUpDown,
   BookOpen,
   Boxes,
+  ChevronDown,
   ChevronRight,
   CornerDownRight,
   FolderKanban,
@@ -63,7 +64,7 @@ import {
   type ModuleFilter,
 } from "@/state/atlas";
 import { askConfirm, askModule, askProject, openHelp, openSettings } from "@/state/dialogs";
-import { setProjectSort, toggleFinished, useSidebar } from "@/state/sidebar";
+import { setModulesOpen, setProjectSort, toggleFinished, useSidebar } from "@/state/sidebar";
 import { ModuleIcon, OrgIcon, ProjectIcon } from "./entity-icon";
 import { IconButton } from "./icon-button";
 import { IconPopover } from "./icon-picker";
@@ -100,9 +101,12 @@ export function Sidebar() {
         collapsed ? "w-14" : "w-60",
       )}
     >
-      <Projects />
-      <Modules />
-      <div className="mt-auto flex shrink-0 flex-col gap-0.5 border-t p-2">
+      {/* The projects take the room the modules leave: the modules as tall as they need, at most a little over half. */}
+      <div className="flex min-h-0 flex-1 flex-col">
+        <Projects />
+        <Modules />
+      </div>
+      <div className="flex shrink-0 flex-col gap-0.5 border-t p-2">
         <TrashButton />
         <FooterButton icon={BookOpen} label="使用说明" shortcut="F1" onClick={() => openHelp()} />
         <FooterButton icon={Settings} label="设置" shortcut="Ctrl+," onClick={() => openSettings()} />
@@ -179,17 +183,17 @@ function FooterButton({ icon: Icon, label, shortcut, onClick }: { icon: LucideIc
   );
 }
 
-function SectionHeader({ title, onAdd, addLabel, tools }: { title: string; onAdd(): void; addLabel: string; tools?: ReactNode }) {
+function SectionHeader({ title, onAdd, addLabel, tools }: { title: ReactNode; onAdd(): void; addLabel: string; tools?: ReactNode }) {
   const collapsed = useSidebar((s) => s.collapsed);
   return (
     <div
       className={cn(
-        "flex h-8 shrink-0 items-center justify-between px-3 pt-2 text-xs font-medium text-muted-foreground",
+        "flex h-8 shrink-0 items-center justify-between gap-2 px-3 pt-2 text-xs font-medium text-muted-foreground",
         collapsed && "justify-center px-0",
       )}
     >
-      {!collapsed && <span>{title}</span>}
-      <span className="flex items-center gap-0.5">
+      {!collapsed && <span className="flex min-w-0">{title}</span>}
+      <span className="flex shrink-0 items-center gap-0.5">
         {!collapsed && tools}
         <IconButton label={addLabel} size="icon-xs" onClick={onAdd}>
           <Plus />
@@ -308,7 +312,7 @@ function Row({ icon: Icon, iconNode, label, count, active, onClick, doing, tipNo
 
 /**
  * 全部项目 first, then the organization's projects in the order picked
- * (by stage, by name, or the user's own, which alone is dragged), the
+ * (by stage, by name, or the user's own; a drag makes it the user's own), the
  * finished ones in their own list at the bottom under 已完结 N, folded
  * away until opened; the project open shows there even so. As a sorted
  * order changes, the rows slide to their new places.
@@ -329,7 +333,7 @@ function Projects() {
   const finished = projects.filter((p) => p.stage === "finished");
   const finishedShown = finishedOpen ? finished : finished.filter((p) => p.id === openId);
   return (
-    <section className="flex max-h-[45%] min-h-0 flex-col">
+    <section className="flex min-h-0 flex-col">
       <SectionHeader title="项目" addLabel="新建项目" onAdd={newProject} tools={<ProjectSortMenu sort={sort} />} />
       <Scroller ref={viewport} viewportClassName="relative flex-initial px-2 pb-2">
         <Glide {...SIDEBAR_GLIDE} />
@@ -342,13 +346,13 @@ function Projects() {
             onClick={() => setView(board ? "queue" : "projects")}
           />
         )}
-        <SortableList ids={going.map((p) => p.id)} disabled={!custom} onMove={(id, overId) => moveProject(id, overId)}>
+        <SortableList ids={going.map((p) => p.id)} onMove={(id, overId) => moveProject(id, overId)}>
           {going.map((p) => (
             <ProjectRow key={p.id} project={p} active={p.id === projectId} flip={!custom} />
           ))}
         </SortableList>
         {finished.length > 0 && <FinishedHeader count={finished.length} open={finishedOpen} />}
-        <SortableList ids={finishedShown.map((p) => p.id)} disabled={!custom} onMove={(id, overId) => moveProject(id, overId)}>
+        <SortableList ids={finishedShown.map((p) => p.id)} onMove={(id, overId) => moveProject(id, overId)}>
           {finishedShown.map((p) => (
             <ProjectRow key={p.id} project={p} active={p.id === projectId} flip={!custom} />
           ))}
@@ -372,14 +376,16 @@ function ProjectSortMenu({ sort }: { sort: ProjectSort }) {
           <ArrowUpDown />
         </IconButton>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-56">
+      <DropdownMenuContent align="end" className="w-auto min-w-48">
         <DropdownMenuLabel>项目排序</DropdownMenuLabel>
         <DropdownMenuRadioGroup value={sort} onValueChange={(v) => setProjectSort(v as ProjectSort)}>
           {PROJECT_SORTS.map((s) => (
-            <DropdownMenuRadioItem key={s.value} value={s.value}>
-              <s.icon />
-              <span className="flex-1">{s.label}</span>
-              <span className="text-xs text-muted-foreground">{s.hint}</span>
+            <DropdownMenuRadioItem key={s.value} value={s.value} className="items-start py-1.5">
+              <s.icon className="mt-0.5" />
+              <span className="flex min-w-0 flex-col gap-0.5">
+                <span className="whitespace-nowrap">{s.label}</span>
+                <span className="text-xs whitespace-nowrap text-muted-foreground">{s.hint}</span>
+              </span>
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
@@ -420,8 +426,8 @@ function FinishedHeader({ count, open }: { count: number; open: boolean }) {
 }
 
 /**
- * A project in the sidebar: dragged into another order when the order is
- * the user's own, double-clicked to rename. Set aside or finished, it
+ * A project in the sidebar: dragged into another order, which becomes the
+ * user's own, double-clicked to rename. Set aside or finished, it
  * greys out until pointed at. With flip, it slides to where the order
  * moves it.
  */
@@ -584,33 +590,76 @@ function confirmDeleteModule(m: Module) {
   });
 }
 
+/**
+ * The open project's modules, under the projects, as tall as they need and
+ * at most a little over half the sidebar. They fold away under their
+ * header, which then names the module picked; a project with no modules
+ * (only 未分类) has them folded until opened. Opened or folded by hand, a
+ * project keeps it. The rail always lists them.
+ */
 function Modules() {
   const projectId = useAtlas((s) => s.projectId);
   const modules = useAtlas((s) => s.modules);
+  const loaded = useAtlas((s) => s.modulesOf === s.projectId);
   const items = useAtlas((s) => s.items);
   const filter = useAtlas((s) => s.moduleFilter);
+  const rail = useSidebar((s) => s.collapsed);
+  const byHand = useSidebar((s) => s.modulesOpen[projectId]);
+  // Until the project's modules come, it stays as it was, not folding for a moment.
+  const [was, setWas] = useState(true);
+  const auto = loaded ? modules.length > 0 : was;
+  if (auto !== was) setWas(auto);
   if (!projectId) return null;
 
-  const open = items.filter((i) => i.status !== "done");
+  const open = rail || (byHand ?? auto);
+  const toggle = () => setModulesOpen(projectId, !open);
+  const openItems = items.filter((i) => i.status !== "done");
   const unsortedTotal = items.filter((i) => i.moduleId === 0).length;
-  const unsortedOpen = open.filter((i) => i.moduleId === 0).length;
+  const unsortedOpen = openItems.filter((i) => i.moduleId === 0).length;
   const pick = (f: ModuleFilter) => setModuleFilter(filter === f ? "all" : f);
+  const picked = filter === "all" ? "" : filter === 0 ? UNSORTED : (modules.find((m) => m.id === filter)?.name ?? "");
 
   return (
-    <section className="flex min-h-0 flex-1 flex-col border-t">
-      <SectionHeader title="模块" addLabel="新建模块" onAdd={newModule} />
-      <Scroller className="flex-1" viewportClassName="relative px-2 pb-3">
-        <Glide {...SIDEBAR_GLIDE} />
-        <Row icon={LayoutList} label="全部" count={open.length} active={filter === "all"} onClick={() => setModuleFilter("all")} />
-        <SortableList ids={modules.map((m) => m.id)} onMove={(id, overId) => moveModule(id, overId)}>
-          {modules.map((m) => (
-            <ModuleRow key={m.id} module={m} active={filter === m.id} onClick={() => pick(m.id)} />
-          ))}
-        </SortableList>
-        {unsortedTotal > 0 && (
-          <Row icon={Inbox} label={UNSORTED} count={unsortedOpen} active={filter === 0} onClick={() => pick(0)} dropModule={0} />
-        )}
-      </Scroller>
+    <section className="flex max-h-[55%] shrink-0 flex-col border-t">
+      <SectionHeader
+        title={
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={toggle}
+            className="-mx-1 flex min-w-0 items-center gap-1 rounded-sm px-1 transition-colors duration-150 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+          >
+            模块
+            {!open && picked && <span className="truncate font-normal text-foreground/80">· {picked}</span>}
+          </button>
+        }
+        addLabel="新建模块"
+        onAdd={newModule}
+        tools={
+          <IconButton label={open ? "收起模块" : "展开模块"} size="icon-xs" aria-expanded={open} onClick={toggle}>
+            <ChevronDown className={cn("transition-transform duration-200 motion-reduce:transition-none", !open && "-rotate-90")} />
+          </IconButton>
+        }
+      />
+      {open ? (
+        <Scroller
+          className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none"
+          viewportClassName="relative flex-initial px-2 pb-3"
+        >
+          <Glide {...SIDEBAR_GLIDE} />
+          <Row icon={LayoutList} label="全部" count={openItems.length} active={filter === "all"} onClick={() => setModuleFilter("all")} />
+          <SortableList ids={modules.map((m) => m.id)} onMove={(id, overId) => moveModule(id, overId)}>
+            {modules.map((m) => (
+              <ModuleRow key={m.id} module={m} active={filter === m.id} onClick={() => pick(m.id)} />
+            ))}
+          </SortableList>
+          {unsortedTotal > 0 && (
+            <Row icon={Inbox} label={UNSORTED} count={unsortedOpen} active={filter === 0} onClick={() => pick(0)} dropModule={0} />
+          )}
+        </Scroller>
+      ) : (
+        <div className="h-1.5 shrink-0" />
+      )}
     </section>
   );
 }

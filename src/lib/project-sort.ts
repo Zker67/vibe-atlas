@@ -16,8 +16,8 @@ export interface ProjectSortInfo {
 
 export const PROJECT_SORTS: ProjectSortInfo[] = [
   { value: "stage", label: "按阶段", hint: "同一阶段按名称", icon: Flag },
-  { value: "name", label: "按名称", hint: "英文在前，中文按拼音", icon: ArrowDownAZ },
-  { value: "custom", label: "自定义", hint: "拖动调整顺序", icon: GripVertical },
+  { value: "name", label: "按名称", hint: "英文字母，中文拼音", icon: ArrowDownAZ },
+  { value: "custom", label: "自定义", hint: "拖动项目就会切到这里", icon: GripVertical },
 ];
 
 export const DEFAULT_PROJECT_SORT: ProjectSort = "stage";
