@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Activity, ChartPie, ChevronRight, Flag, History, LayoutGrid, ListTodo, Plus, SquarePen, X } from "lucide-react";
-import type { Counts, Project, ProjectActivity, ProjectStage } from "@/mygo";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Activity, ChartPie, ChevronRight, Flag, History, LayoutGrid, ListChecks, ListTodo, Plus, SquarePen, X } from "lucide-react";
+import type { Project, ProjectActivity, ProjectStage } from "@/mygo";
 import { isComposing, isTypingTarget, overlayOpen } from "@/lib/keys";
 import { STAGES, stageInfo, statusInfo } from "@/lib/labels";
+import { Glide, reducedMotion } from "@/lib/motion";
 import { FADED_ICON, stageFaded } from "@/lib/project-sort";
 import { dayKey, dayLabel, elapsed, fullTime, useNow } from "@/lib/time";
 import { cn } from "@/lib/utils";
@@ -14,7 +15,7 @@ import { ACTIVITY_DAYS, openProject, setView, useAtlas, useOrgProjects } from "@
 import { askProject } from "@/state/dialogs";
 import { BoardItems } from "./board-items";
 import { OrgIcon, ProjectIcon } from "./entity-icon";
-import { Card, ProgressBar, ProgressBody, percent, total } from "./overview";
+import { Card, ProgressBar, percent, total } from "./overview";
 import { StageContextSub } from "./stage";
 
 /** The days a project card charts. */
@@ -50,10 +51,11 @@ function lastDays(done: number[], count: number, now: number): Day[] {
 }
 
 /**
- * 全部项目: the organization's projects at a glance. How many are at each
- * stage, which a click narrows the page to; their items and what was done
- * of late; their items doing, to do or done, by project; then a card for
- * each, by stage, which a click opens.
+ * 全部项目: the organization's projects at a glance, in three sections the
+ * header jumps to. 项目: how many are at each stage, which a click narrows
+ * the page to, then a card for each, by stage, which a click opens. 节奏:
+ * what was done of late. 改进点: their items' counts, which pick the status
+ * the items under them, by project, are listed of.
  */
 export function ProjectsBoard() {
   const projects = useOrgProjects();
@@ -76,6 +78,8 @@ export function ProjectsBoard() {
 
   const shown = filter ? projects.filter((p) => p.stage === filter) : projects;
   const activityOf = useMemo(() => new Map((activity ?? []).map((a) => [a.projectId, a])), [activity]);
+  const { scroller, active, jump, onScroll } = useSectionSpy();
+  const tag = filter && <StageTag stage={filter} />;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -91,6 +95,7 @@ export function ProjectsBoard() {
         <span className="meta-mono text-muted-foreground">{projects.length}</span>
         <div className="ml-auto flex items-center gap-1">
           {filter && <FilterChip stage={filter} onClear={() => setFilter(null)} />}
+          {projects.length > 0 && <SectionNav active={active} onJump={jump} />}
           <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => askProject()}>
             <Plus />
             新建项目
@@ -101,21 +106,18 @@ export function ProjectsBoard() {
       {projects.length === 0 ? (
         <Empty name={org?.name} />
       ) : (
-        <Scroller className="flex-1">
+        <Scroller ref={scroller} onScroll={onScroll} className="flex-1">
           <div className="mx-auto flex max-w-6xl flex-col gap-4 px-6 py-5">
-            <StageCard projects={projects} filter={filter} onFilter={setFilter} now={now} />
-            <div className="grid grid-cols-[2fr_3fr] gap-4 max-xl:grid-cols-1">
-              <Card
-                icon={<ListTodo />}
-                title="改进点"
-                aside={<span className="meta-mono whitespace-nowrap text-muted-foreground">共 {total(sumCounts(shown))} 条</span>}
-              >
-                <ProgressBody counts={sumCounts(shown)} />
-              </Card>
-              <ActivityCard projects={shown} activityOf={activityOf} ready={!!activity} now={now} />
-            </div>
-            <BoardItems projects={shown} />
-            <ProjectGroups projects={shown} filter={filter} activityOf={activityOf} now={now} />
+            <section data-board="projects" className="flex flex-col gap-4">
+              <StageCard projects={projects} filter={filter} onFilter={setFilter} now={now} />
+              <ProjectGroups projects={shown} filter={filter} activityOf={activityOf} now={now} />
+            </section>
+            <section data-board="pace" className="flex flex-col">
+              <ActivityCard projects={shown} activityOf={activityOf} ready={!!activity} now={now} tag={tag} />
+            </section>
+            <section data-board="items" className="flex flex-col">
+              <BoardItems projects={shown} tag={tag} />
+            </section>
           </div>
         </Scroller>
       )}
@@ -123,14 +125,103 @@ export function ProjectsBoard() {
   );
 }
 
-function sumCounts(projects: Project[]): Counts {
-  const c: Counts = { todo: 0, doing: 0, done: 0 };
-  for (const p of projects) {
-    c.todo += p.counts.todo;
-    c.doing += p.counts.doing;
-    c.done += p.counts.done;
-  }
-  return c;
+/** The page's sections, top to bottom, as the header's jumps name them. */
+const SECTIONS = [
+  { id: "projects", label: "项目", icon: Flag },
+  { id: "pace", label: "节奏", icon: Activity },
+  { id: "items", label: "改进点", icon: ListChecks },
+] as const;
+
+type SectionId = (typeof SECTIONS)[number]["id"];
+
+/** The room left over a section scrolled to. */
+const SCROLL_MARGIN = 20;
+
+function sectionIn(box: HTMLElement, id: SectionId): HTMLElement | null {
+  return box.querySelector<HTMLElement>(`[data-board="${id}"]`);
+}
+
+/** Where a section is in the scrolled box, from its top. */
+function topIn(box: HTMLElement, el: HTMLElement): number {
+  return el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+}
+
+/**
+ * The section the page is scrolled to, which the header lights: the last
+ * one whose top has passed near the top, or the last of all at the bottom.
+ * A jump scrolls to a section; while it scrolls, the light stays on it.
+ */
+function useSectionSpy() {
+  const scroller = useRef<HTMLDivElement>(null);
+  const [active, setActive] = useState<SectionId>(SECTIONS[0].id);
+  const jumping = useRef(0);
+  useEffect(() => () => window.clearTimeout(jumping.current), []);
+
+  const jump = (id: SectionId) => {
+    const box = scroller.current;
+    const el = box && sectionIn(box, id);
+    if (!box || !el) return;
+    setActive(id);
+    window.clearTimeout(jumping.current);
+    jumping.current = window.setTimeout(() => (jumping.current = 0), 700);
+    box.scrollTo({ top: topIn(box, el) - SCROLL_MARGIN, behavior: reducedMotion() ? "auto" : "smooth" });
+  };
+
+  const onScroll = () => {
+    const box = scroller.current;
+    if (!box || jumping.current) return;
+    let at: SectionId = SECTIONS[0].id;
+    if (box.scrollTop > 0 && box.scrollTop + box.clientHeight >= box.scrollHeight - 4) {
+      at = SECTIONS[SECTIONS.length - 1]!.id;
+    } else {
+      for (const s of SECTIONS) {
+        const el = sectionIn(box, s.id);
+        if (el && topIn(box, el) - box.scrollTop <= 64) at = s.id;
+      }
+    }
+    setActive(at);
+  };
+
+  return { scroller, active, jump, onScroll };
+}
+
+/** In the page's header: a jump to each section, the one scrolled to lit. */
+function SectionNav({ active, onJump }: { active: SectionId; onJump(id: SectionId): void }) {
+  return (
+    <nav aria-label="跳到区块" className="relative mr-1 inline-flex h-7 items-center gap-0.5 rounded-lg bg-muted p-0.5">
+      <Glide className="bg-background shadow-xs" />
+      {SECTIONS.map((s) => {
+        const on = s.id === active;
+        return (
+          <button
+            key={s.id}
+            type="button"
+            data-active={on}
+            aria-current={on ? "location" : undefined}
+            onClick={() => onJump(s.id)}
+            className={cn(
+              "relative inline-flex h-6 items-center gap-1 rounded-md px-2 text-xs font-medium whitespace-nowrap transition-colors duration-200 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
+              on ? "text-foreground" : "text-muted-foreground",
+            )}
+          >
+            <s.icon className="size-3.5" />
+            {s.label}
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
+/** Beside a card's title while a stage narrows the page: the stage it counts. */
+function StageTag({ stage }: { stage: ProjectStage }) {
+  const info = stageInfo(stage);
+  return (
+    <span className={cn("signal-chip ml-0.5 inline-flex h-5 items-center gap-1 rounded-full px-1.5 text-[11px] font-medium", info.chip)}>
+      <info.icon />
+      {info.label}
+    </span>
+  );
 }
 
 /** In the page's header while a stage narrows it: the stage, and × to show them all. */
@@ -258,17 +349,19 @@ function stageNote(stage: ProjectStage, list: Project[], now: number): string {
   return longest === "刚刚" ? "刚刚开始" : `最久 ${longest}`;
 }
 
-/** 近 28 天: how many items were done each day, with the last week summed up. */
+/** 近 28 天: how many items were done each day, with the last week summed up beside them. tag sits beside the title. */
 function ActivityCard({
   projects,
   activityOf,
   ready,
   now,
+  tag,
 }: {
   projects: Project[];
   activityOf: Map<number, ProjectActivity>;
   ready: boolean;
   now: number;
+  tag?: ReactNode;
 }) {
   const days = useMemo(
     () =>
@@ -287,19 +380,25 @@ function ActivityCard({
   return (
     <Card
       icon={<Activity />}
-      title={`近 ${ACTIVITY_DAYS} 天`}
+      title={
+        <>
+          近 {ACTIVITY_DAYS} 天{tag}
+        </>
+      }
       aside={<span className="meta-mono whitespace-nowrap text-muted-foreground">完成 {all} 条</span>}
     >
-      <div className="flex flex-1 flex-col gap-3 px-5 pt-1 pb-4">
+      <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-center gap-6 px-5 pt-1 pb-4 max-lg:grid-cols-1 max-lg:gap-3">
         <div className="grid grid-cols-3 divide-x divide-foreground/[0.07]">
           <Stat label="近 7 天完成" value={week} icon={<DoneIcon className="size-3.5 shrink-0 text-done" />} />
           <Stat label="近 7 天有改动的项目" value={moving} icon={<span className="signal-dot size-1.5 shrink-0 rounded-full" />} />
           <Stat label="单日最多" value={best} icon={<Activity className="size-3.5 shrink-0 text-muted-foreground" />} />
         </div>
-        <DayBars days={days} now={now} tips className={cn("h-20", !ready && "opacity-40")} />
-        <div className="meta-mono flex justify-between text-[11px] text-muted-foreground">
-          <span>{dayLabel(days[0]?.at ?? now, now)}</span>
-          <span>今天</span>
+        <div className="flex min-w-0 flex-col gap-2">
+          <DayBars days={days} now={now} tips className={cn("h-20", !ready && "opacity-40")} />
+          <div className="meta-mono flex justify-between text-[11px] text-muted-foreground">
+            <span>{dayLabel(days[0]?.at ?? now, now)}</span>
+            <span>今天</span>
+          </div>
         </div>
       </div>
     </Card>

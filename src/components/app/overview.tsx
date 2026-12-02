@@ -1,8 +1,9 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { Boxes, ChevronRight, CircleCheck, FileText, Flag, History, Inbox, Layers, Play, Timer, TrendingUp } from "lucide-react";
-import type { Counts, Item, Overview as OverviewData, Project, StageStep } from "@/mygo";
+import type { Counts, Item, ItemStatus, Overview as OverviewData, Project, StageStep } from "@/mygo";
 import { cn } from "@/lib/utils";
 import { useDebouncedSave } from "@/lib/debounce";
+import { Glide } from "@/lib/motion";
 import { stageInfo, STATUSES, TYPES, UNSORTED } from "@/lib/labels";
 import { dayKey, dayLabel, duration, elapsed, fullTime, useNow } from "@/lib/time";
 import { MarkdownEditor } from "@/components/editor/markdown-editor";
@@ -22,6 +23,7 @@ import {
   type TypeFilter,
 } from "@/state/atlas";
 import { ModuleIcon } from "./entity-icon";
+import { STATUS_CHIP } from "./item-detail";
 import { TypeChip, TypeIcon } from "./item-marks";
 
 const HISTORY_PAGE = 100;
@@ -276,8 +278,11 @@ function ProgressRing({ counts }: { counts: Counts }) {
   );
 }
 
-/** The ring of a set of items beside how many are in each status. */
-export function ProgressBody({ counts }: { counts: Counts }) {
+/**
+ * The ring of a set of items beside how many are in each status. With
+ * onPick, the statuses are tiles, value lit: a click on another picks it.
+ */
+export function ProgressBody({ counts, value, onPick }: { counts: Counts; value?: ItemStatus; onPick?(status: ItemStatus): void }) {
   const all = total(counts);
   return (
     <div className="flex items-center gap-6 px-5 pt-1 pb-5 max-sm:flex-col max-sm:items-stretch">
@@ -289,19 +294,47 @@ export function ProgressBody({ counts }: { counts: Counts }) {
         </TooltipTrigger>
         <TooltipContent>{countsText(counts)}</TooltipContent>
       </Tooltip>
-      <div className="grid min-w-0 flex-1 grid-cols-3 divide-x divide-foreground/[0.07]">
+      <div
+        role={onPick ? "group" : undefined}
+        aria-label={onPick ? "按状态看改进点" : undefined}
+        className={cn("grid min-w-0 flex-1 grid-cols-3", onPick ? "relative gap-2" : "divide-x divide-foreground/[0.07]")}
+      >
+        {onPick && <Glide className="signal-chip" />}
         {STATUSES.map((s) => {
           const n = counts[s.value];
-          const Icon = s.icon;
-          return (
-            <div key={s.value} className="flex min-w-0 flex-col gap-1 px-5 first:pl-0 last:pr-0">
-              <span className="flex items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground">
-                <Icon className={cn("size-3.5 shrink-0", s.text)} />
+          const on = s.value === value;
+          const body = (
+            <>
+              <span className={cn("flex items-center gap-1.5 text-xs whitespace-nowrap", on ? "signal-text font-medium" : "text-muted-foreground")}>
+                <s.icon className={cn("size-3.5 shrink-0", s.text)} />
                 {s.label}
               </span>
               <span className="text-3xl font-semibold tracking-tight tabular-nums">{n}</span>
               <span className="meta-mono whitespace-nowrap text-muted-foreground">占 {percent(n, all)}%</span>
-            </div>
+            </>
+          );
+          if (!onPick)
+            return (
+              <div key={s.value} className="flex min-w-0 flex-col gap-1 px-5 first:pl-0 last:pr-0">
+                {body}
+              </div>
+            );
+          return (
+            <button
+              key={s.value}
+              type="button"
+              aria-pressed={on}
+              onClick={() => {
+                if (!on) onPick(s.value);
+              }}
+              className={cn(
+                "relative flex min-w-0 flex-col gap-1 rounded-lg p-3 text-left ring-1 ring-foreground/[0.06] transition-[background-color,box-shadow] duration-200 hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
+                STATUS_CHIP[s.value],
+                on && "hover:bg-transparent",
+              )}
+            >
+              {body}
+            </button>
           );
         })}
       </div>

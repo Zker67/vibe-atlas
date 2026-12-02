@@ -1,22 +1,16 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { ChevronRight, ListChecks, Timer } from "lucide-react";
-import type { Item, ItemStatus, Project } from "@/mygo";
-import { statusInfo } from "@/lib/labels";
+import type { Counts, Item, ItemStatus, Project } from "@/mygo";
 import { FADED_ICON, stageFaded } from "@/lib/project-sort";
 import { elapsed, fullTime, useNow } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { inQueueOrder, openProject, showItemInProject, useAtlas } from "@/state/atlas";
 import { ProjectIcon } from "./entity-icon";
-import { STATUS_CHIP, Segments } from "./item-detail";
 import { TypeIcon } from "./item-marks";
-import { Card } from "./overview";
+import { Card, ProgressBody, total } from "./overview";
 
-/** The statuses to pick from, in the order the queue shows them. */
-const TABS = (["doing", "todo", "done"] as const).map((v) => ({ ...statusInfo(v), chip: STATUS_CHIP[v] }));
-
-/** What a tab is called, with how many items it lists. */
-const TAB_LABEL: Record<ItemStatus, string> = { doing: "进行中", todo: "待办", done: "已完成" };
+const STATUSES: ItemStatus[] = ["doing", "todo", "done"];
 
 /** How many done items show at first, and how many more each click shows. */
 const DONE_PAGE = 100;
@@ -28,13 +22,24 @@ interface Group {
   total: number;
 }
 
+function sumCounts(projects: Project[]): Counts {
+  const c: Counts = { todo: 0, doing: 0, done: 0 };
+  for (const p of projects) {
+    c.todo += p.counts.todo;
+    c.doing += p.counts.doing;
+    c.done += p.counts.done;
+  }
+  return c;
+}
+
 /**
- * The items of the projects shown, of one status at a time: doing, to do
- * or done, by project in the sidebar's order, the finished ones last, the
- * projects set aside or finished greyed. A
- * click on an item opens its project's queue on it; on a project, its queue.
+ * 改进点: the ring and the counts of the items of the projects shown, the
+ * counts' tiles picking a status; under them, the items of that status, by
+ * project in the sidebar's order, the finished ones last, the projects set
+ * aside or finished greyed. A click on an item opens its project's queue on
+ * it; on a project, its queue. tag sits beside the title.
  */
-export function BoardItems({ projects }: { projects: Project[] }) {
+export function BoardItems({ projects, tag }: { projects: Project[]; tag?: ReactNode }) {
   const all = useAtlas((s) => (s.activityOrg === s.orgId ? s.boardItems : null));
   const [status, setStatus] = useState<ItemStatus>("doing");
   const [limit, setLimit] = useState(DONE_PAGE);
@@ -58,16 +63,16 @@ export function BoardItems({ projects }: { projects: Project[] }) {
         todo: inQueueOrder(items, todo.keys()).map((id) => todo.get(id)!),
         done: items.filter((i) => i.status === "done"),
       };
-      for (const s of TABS) {
-        const list = lists[s.value];
-        if (list.length) out[s.value].push({ project, items: list, total: list.length });
+      for (const s of STATUSES) {
+        const list = lists[s];
+        if (list.length) out[s].push({ project, items: list, total: list.length });
       }
     }
     return out;
   }, [all, projects]);
 
   const count = (s: ItemStatus) => groups[s].reduce((n, g) => n + g.total, 0);
-  const options = TABS.map((t) => ({ ...t, label: `${TAB_LABEL[t.value]} ${count(t.value)}` }));
+  const counts = sumCounts(projects);
 
   // Done ones show a page at a time, across the projects.
   let left = status === "done" ? limit : Infinity;
@@ -82,20 +87,23 @@ export function BoardItems({ projects }: { projects: Project[] }) {
   return (
     <Card
       icon={<ListChecks />}
-      title="全部改进点"
-      aside={
-        <Segments
-          label="按状态看改进点"
-          options={options}
-          value={status}
-          onPick={(s) => {
-            setStatus(s);
-            setLimit(DONE_PAGE);
-          }}
-        />
+      title={
+        <>
+          改进点
+          {tag}
+        </>
       }
+      aside={<span className="meta-mono whitespace-nowrap text-muted-foreground">共 {total(counts)} 条</span>}
     >
-      <div className={cn("flex flex-col gap-1 px-2 pb-2", !all && "opacity-40")}>
+      <ProgressBody
+        counts={counts}
+        value={status}
+        onPick={(s) => {
+          setStatus(s);
+          setLimit(DONE_PAGE);
+        }}
+      />
+      <div className={cn("flex flex-col gap-1 border-t border-foreground/[0.06] px-2 pt-2 pb-2", !all && "opacity-40")}>
         {all && shown.length === 0 && (
           <p className="px-2 py-6 text-center text-xs text-muted-foreground">
             {status === "doing" ? "没有进行中的改进点" : status === "todo" ? "没有待办的改进点" : "还没有完成的改进点"}
