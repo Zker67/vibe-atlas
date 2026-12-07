@@ -312,12 +312,13 @@ function Row({ icon: Icon, iconNode, label, count, active, onClick, doing, tipNo
 }
 
 /**
- * 全部项目 first, then the organization's chores (杂务), in their place
- * whatever the order, then its projects in the order picked (by stage, by
- * name, or the user's own; a drag makes it the user's own), the finished
- * ones in their own list at the bottom under 已完结 N, folded away until
- * opened; the project open shows there even so. As a sorted order
- * changes, the rows slide to their new places.
+ * 全部项目 and the organization's chores (杂务) first, in a group of their
+ * own above 项目, out of the list's scrolling and its order. Under 项目,
+ * the projects in the order picked (by stage, by name, or the user's own; a
+ * drag makes it the user's own), the finished ones in their own list at the
+ * bottom under 已完结 N, folded away until opened; the project open shows
+ * there even so. As a sorted order changes, the rows slide to their new
+ * places.
  */
 function Projects() {
   const all = useOrgProjects();
@@ -339,8 +340,8 @@ function Projects() {
   const finishedShown = finishedOpen ? finished : finished.filter((p) => p.id === openId);
   return (
     <section className="flex min-h-0 flex-col">
-      <SectionHeader title="项目" addLabel="新建项目" onAdd={newProject} tools={<ProjectSortMenu sort={sort} />} />
-      <Scroller ref={viewport} viewportClassName="relative flex-initial px-2 pb-2">
+      {/* Always in sight, whatever the list holds; useModulesFit counts it with the header. */}
+      <div className="relative flex shrink-0 flex-col border-b px-2 pt-2 pb-1.5">
         <Glide {...SIDEBAR_GLIDE} />
         {projects.length > 0 && (
           <Row
@@ -352,6 +353,10 @@ function Projects() {
           />
         )}
         {chores && <ChoresRow project={chores} active={chores.id === projectId} />}
+      </div>
+      <SectionHeader title="项目" addLabel="新建项目" onAdd={newProject} tools={<ProjectSortMenu sort={sort} />} />
+      <Scroller ref={viewport} viewportClassName="relative flex-initial px-2 pb-2">
+        <Glide {...SIDEBAR_GLIDE} />
         {projects.length === 0 && !collapsed && (
           <button
             type="button"
@@ -664,22 +669,25 @@ function useModulesFit(section: RefObject<HTMLElement | null>, rows: number, key
     const el = section.current;
     const box = el?.parentElement;
     const projects = el?.previousElementSibling;
-    const head = projects?.firstElementChild;
     const list = projects?.querySelector<HTMLElement>(".scroller-viewport");
-    if (!key || !el || !box || !(head instanceof HTMLElement) || !list) return;
+    if (!key || !el || !box || !projects || !list) return;
     // Another project, or other rows: seen open again before it counts.
     openHeight.current = 0;
     const measure = () => {
       // Open, the section has its list; folded and not yet seen open, its header and border, then the rows and the room under them.
       if (el.querySelector(".scroller-viewport")) openHeight.current = el.offsetHeight;
       const modules = openHeight.current || (el.firstElementChild?.clientHeight ?? 0) + 1 + rows * ROW_HEIGHT + 12;
-      setFits(head.offsetHeight + list.scrollHeight + modules <= box.clientHeight + 1);
+      // Above the projects' list: the fixed rows and the header.
+      let above = 0;
+      for (const child of projects.children) if (child instanceof HTMLElement && !child.contains(list)) above += child.offsetHeight;
+      setFits(above + list.scrollHeight + modules <= box.clientHeight + 1);
     };
     measure();
     const sizes = new ResizeObserver(measure);
     sizes.observe(box);
     sizes.observe(list);
     sizes.observe(el);
+    for (const child of projects.children) sizes.observe(child);
     return () => sizes.disconnect();
   }, [section, rows, key]);
   return fits;

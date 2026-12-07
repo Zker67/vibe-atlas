@@ -37,14 +37,15 @@ import {
   Plus,
   RotateCcw,
   Trash2,
+  Wrench,
   X,
 } from "lucide-react";
 import type { Item, ItemStatus, ItemType, Session } from "@/mygo";
 import { useFlip } from "@/lib/motion";
 import { cn } from "@/lib/utils";
-import { isComposing } from "@/lib/keys";
+import { acceleratorKeys, isComposing } from "@/lib/keys";
 import { nextType, statusInfo, UNSORTED } from "@/lib/labels";
-import { stageFaded } from "@/lib/project-sort";
+import { isChores, stageFaded } from "@/lib/project-sort";
 import { elapsed, formatTime, useNow } from "@/lib/time";
 import { errorMessage, run } from "@/lib/api";
 import { ancestors, applyMove, buildForest, linkSource, subtreeIds, topMost, type Row, type TreeRows } from "@/lib/tree";
@@ -1095,7 +1096,9 @@ function QueueSection({ section, count, collapsible, empty, children }: QueueSec
 }
 
 function QueueEmpty({ filtered }: { filtered: boolean }) {
-  const name = useAtlas((s) => s.projects.find((p) => p.id === s.projectId)?.name ?? "");
+  const project = useAtlas((s) => s.projects.find((p) => p.id === s.projectId));
+  const shortcut = useAtlas((s) => s.settings?.shortcut ?? "");
+  const name = project?.name ?? "";
   if (filtered) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 text-center text-muted-foreground">
@@ -1103,6 +1106,27 @@ function QueueEmpty({ filtered }: { filtered: boolean }) {
         <Button variant="outline" size="sm" onClick={clearFilters}>
           清除筛选
         </Button>
+      </div>
+    );
+  }
+  // The chores hold what comes up between projects: the quick capture shortcut is the way in.
+  if (project && isChores(project)) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center text-muted-foreground">
+        <Wrench className="mb-1 size-8 opacity-50" />
+        <p className="max-w-full break-words text-base font-medium text-foreground">装个软件、试个技术……随手记在这里</p>
+        <p className="flex flex-wrap items-center justify-center gap-x-1 gap-y-1.5">
+          <span>{shortcut ? "在下方写下第一条，或在任何地方按" : "在下方写下第一条"}</span>
+          {shortcut && (
+            <span className="inline-flex items-center gap-1">
+              {acceleratorKeys(shortcut).map((k, i) => (
+                <Kbd key={i} className="text-foreground ring-1 ring-foreground/10">
+                  {k}
+                </Kbd>
+              ))}
+            </span>
+          )}
+        </p>
       </div>
     );
   }

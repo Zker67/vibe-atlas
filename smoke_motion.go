@@ -54,7 +54,8 @@ func (a *app) smokeMotion(main *mygo.Window) (map[string]any, error) {
 		out.typeGlide = await until(() => sits(segments("类型"), lit("类型")));
 
 		const projectRow = document.querySelector('aside [data-active="true"]');
-		const sidebarGlide = [...document.querySelectorAll("aside span[aria-hidden]")].find((s) => s.className.includes("bg-sidebar-accent"));
+		// Each group of the sidebar has its own: the one by the project's row.
+		const sidebarGlide = [...document.querySelectorAll("aside span[aria-hidden]")].find((s) => s.className.includes("bg-sidebar-accent") && !!projectRow && s.parentElement.contains(projectRow));
 		out.sidebarGlide = !!projectRow && !!sidebarGlide && sidebarGlide.style.opacity === "1" &&
 			Math.abs(parseFloat(sidebarGlide.style.height) - projectRow.offsetHeight) < 1;
 
