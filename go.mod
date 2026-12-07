@@ -3,7 +3,7 @@ module github.com/Zker67/vibe-atlas
 go 1.27.3
 
 require (
-	github.com/egoist/mygo v0.10.0
+	github.com/egoist/mygo v1.0.0-beta.4
 	modernc.org/sqlite v1.61.1
 )
 
@@ -14,6 +14,7 @@ require (
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/ncruces/go-strftime v1.1.0 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
+	golang.org/x/image v0.46.0 // indirect
 	golang.org/x/net v0.59.0 // indirect
 	golang.org/x/sys v0.49.0 // indirect
 	golang.org/x/text v0.43.0 // indirect

@@ -157,7 +157,7 @@ bun test tests
 
 | 用途 | 技术 |
 |---|---|
-| **桌面容器** | [MyGo](https://github.com/egoist/mygo) 0.8：Go 负责窗口、托盘、全局快捷键和数据，页面跑在系统 WebView 里 |
+| **桌面容器** | [MyGo](https://github.com/egoist/mygo) 1.0.0-beta.4：Go 负责窗口、托盘、全局快捷键和数据，页面跑在系统 WebView 里 |
 | **界面** | React 19 + TypeScript + Tailwind CSS 4 + shadcn/ui，Vite 构建 |
 | **编辑器** | CodeMirror 6，自己实现即时预览、工具栏、图片卡片 |
 | **数据** | SQLite，纯 Go 驱动 `modernc.org/sqlite`，不需要 cgo |
