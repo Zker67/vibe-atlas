@@ -378,7 +378,10 @@ export type Place = "before" | "after" | "inside";
 /** Project is a whole project, such as a game, with its modules and items. */
 export interface Project {
   id: number;
-  /** Name is unique among projects, ignoring the case of Latin letters. */
+  /**
+   * Name is unique among projects of the kind project, ignoring the case
+   * of Latin letters; the chores' differs from those of its organization.
+   */
   name: string;
   /** Description is the project's notes, in Markdown. */
   description: string;
@@ -398,6 +401,8 @@ export interface Project {
   detectedIcon: string;
   /** OrgID is the organization the project is in. */
   orgId: number;
+  /** Kind is project, or chores for the organization's 杂务. */
+  kind: ProjectKind;
   stage: ProjectStage;
   /** StageAt is when the project came to its stage. */
   stageAt: number;
@@ -442,6 +447,12 @@ export interface ProjectDraft {
    */
   stage: ProjectStage;
 }
+
+/**
+ * ProjectKind tells the projects the user adds from the chores of an
+ * organization.
+ */
+export type ProjectKind = "project" | "chores";
 
 /**
  * ProjectStage is how far a project has come. The user moves projects
@@ -761,7 +772,7 @@ export const Atlas = {
   /**
    * ChooseProjectFolder asks for a folder and binds the project to it, with
    * the project's own icon found there. It returns the project unchanged
-   * when the user cancels.
+   * when the user cancels. The chores take no folder.
    */
   chooseProjectFolder: bind<[number], Project>("Atlas.ChooseProjectFolder", (id: number) => [id]),
   /**
@@ -812,7 +823,7 @@ export const Atlas = {
   createItem: bind<[NewItem], Item>("Atlas.CreateItem", (item: NewItem) => [item]),
   /** CreateModule adds a module at the end of the project's. */
   createModule: bind<[number, string], Module>("Atlas.CreateModule", (projectID: number, name: string) => [projectID, name]),
-  /** CreateOrg adds an organization. */
+  /** CreateOrg adds an organization, with its chores. */
   createOrg: bind<[OrgDraft], Org>("Atlas.CreateOrg", (draft: OrgDraft) => [draft]),
   /**
    * CreateProject adds a project at the end of the list, in the
@@ -837,10 +848,14 @@ export const Atlas = {
   deleteModule: bind<[number], number>("Atlas.DeleteModule", (id: number) => [id]),
   /**
    * DeleteOrg deletes an organization other than 个人; its projects move to
-   * 个人. It returns how many moved.
+   * 个人, and what its chores hold joins the chores of 个人. It returns how
+   * many projects moved.
    */
   deleteOrg: bind<[number], number>("Atlas.DeleteOrg", (id: number) => [id]),
-  /** DeleteProject deletes a project with its modules and items. */
+  /**
+   * DeleteProject deletes a project with its modules and items. The chores
+   * cannot be deleted.
+   */
   deleteProject: bind<[number], void>("Atlas.DeleteProject", (id: number) => [id]),
   /**
    * Deps returns the prerequisites between the items of a project: each
@@ -970,10 +985,14 @@ export const Atlas = {
   /**
    * ProjectActivity returns how much each project of an organization has
    * moved lately, for 全部项目: when it last changed, and when each of its
-   * items done since since (Unix milliseconds) was done.
+   * items done since since (Unix milliseconds) was done. The chores come
+   * last.
    */
   projectActivity: bind<[number, number], ProjectActivity[]>("Atlas.ProjectActivity", (orgID: number, since: number) => [orgID, since]),
-  /** Projects returns every project, in the user's order. */
+  /**
+   * Projects returns every project, in the user's order, then the chores
+   * (杂务, kind chores) of each organization.
+   */
   projects: bind<[], Project[]>("Atlas.Projects", () => []),
   /** PurgeTrash deletes the trash entries ids for good. */
   purgeTrash: bind<[number[]], void>("Atlas.PurgeTrash", (ids: number[]) => [ids]),
@@ -1109,13 +1128,13 @@ export const Atlas = {
   setProjectIcon: bind<[number, string], Project>("Atlas.SetProjectIcon", (id: number, icon: string) => [id, icon]),
   /**
    * SetProjectOrg moves a project to another organization, at the end of its
-   * projects.
+   * projects. The chores stay in theirs.
    */
   setProjectOrg: bind<[number, number], Project>("Atlas.SetProjectOrg", (id: number, orgID: number) => [id, orgID]),
   /**
    * SetProjectStage moves a project to another stage: planning (立项中),
    * developing (开发中), testing (测试中), live (上线中), paused (搁置中) or
-   * finished (完结).
+   * finished (完结). The chores have no stage.
    */
   setProjectStage: bind<[number, ProjectStage], Project>("Atlas.SetProjectStage", (id: number, stage: ProjectStage) => [id, stage]),
   /**

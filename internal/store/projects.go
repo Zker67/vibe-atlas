@@ -67,10 +67,28 @@ func (st ProjectStage) valid() bool {
 	return false
 }
 
+// ProjectKind tells the projects the user adds from the chores of an
+// organization.
+type ProjectKind string
+
+// The kinds of projects.
+const (
+	KindProject ProjectKind = "project"
+	// KindChores is 杂务: the one place of an organization for what belongs
+	// to no project, such as a program to install or a technique to try.
+	// Every organization has one, which cannot be deleted or moved; it has
+	// no stage (its stage column only holds a value) and no folder.
+	KindChores ProjectKind = "chores"
+)
+
+// ChoresName is the name the chores of an organization start with.
+const ChoresName = "杂务"
+
 // Project is a whole project, such as a game, with its modules and items.
 type Project struct {
 	ID int64 `json:"id"`
-	// Name is unique among projects, ignoring the case of Latin letters.
+	// Name is unique among projects of the kind project, ignoring the case
+	// of Latin letters; the chores' differs from those of its organization.
 	Name string `json:"name"`
 	// Description is the project's notes, in Markdown.
 	Description string `json:"description"`
@@ -85,7 +103,9 @@ type Project struct {
 	// "image:<name>" picture, or "".
 	DetectedIcon string `json:"detectedIcon"`
 	// OrgID is the organization the project is in.
-	OrgID int64        `json:"orgId"`
+	OrgID int64 `json:"orgId"`
+	// Kind is project, or chores for the organization's 杂务.
+	Kind  ProjectKind  `json:"kind"`
 	Stage ProjectStage `json:"stage"`
 	// StageAt is when the project came to its stage.
 	StageAt   int64 `json:"stageAt"`
@@ -96,14 +116,14 @@ type Project struct {
 	Counts Counts `json:"counts"`
 }
 
-const projectColumns = `p.id, p.name, p.description, p.folder_path, p.icon, p.detected_icon, p.org_id, p.stage, p.stage_at, p.sort_order, p.created_at, p.updated_at,
+const projectColumns = `p.id, p.name, p.description, p.folder_path, p.icon, p.detected_icon, p.org_id, p.kind, p.stage, p.stage_at, p.sort_order, p.created_at, p.updated_at,
 	COALESCE(SUM(i.status = 'todo'), 0), COALESCE(SUM(i.status = 'doing'), 0), COALESCE(SUM(i.status = 'done'), 0)`
 
 type scanner interface{ Scan(dest ...any) error }
 
 func scanProject(row scanner) (Project, error) {
 	var p Project
-	err := row.Scan(&p.ID, &p.Name, &p.Description, &p.FolderPath, &p.Icon, &p.DetectedIcon, &p.OrgID, &p.Stage, &p.StageAt, &p.SortOrder, &p.CreatedAt, &p.UpdatedAt,
+	err := row.Scan(&p.ID, &p.Name, &p.Description, &p.FolderPath, &p.Icon, &p.DetectedIcon, &p.OrgID, &p.Kind, &p.Stage, &p.StageAt, &p.SortOrder, &p.CreatedAt, &p.UpdatedAt,
 		&p.Counts.Todo, &p.Counts.Doing, &p.Counts.Done)
 	if err != nil {
 		return p, err
@@ -120,11 +140,12 @@ func folderExists(path string) bool {
 	return err == nil && info.IsDir()
 }
 
-// Projects returns every project in the user's order.
+// Projects returns every project in the user's order, then the chores of
+// each organization.
 func (s *Store) Projects() ([]Project, error) {
 	rows, err := s.db.Query(`SELECT ` + projectColumns + `
 		FROM projects p LEFT JOIN items i ON i.project_id = p.id
-		GROUP BY p.id ORDER BY p.sort_order, p.id`)
+		GROUP BY p.id ORDER BY p.kind = 'chores', p.sort_order, p.id`)
 	if err != nil {
 		return nil, err
 	}
@@ -159,14 +180,34 @@ func projectIn(q queryer, id int64) (Project, error) {
 	return p, err
 }
 
-// projectNameFree fails when a project other than except has the name.
-// Names are unique among all organizations: when the other one is in
-// another organization than orgID, the error says which.
-func projectNameFree(tx *sql.Tx, name string, except, orgID int64) error {
+// projectNameFree fails when the name of a project of kind, other than
+// except, in organization orgID, is taken. The names of projects are
+// unique among all organizations: when the other one is in another
+// organization than orgID, the error says which. Neither may have the name
+// of the chores of their organization; the chores' only differs from
+// those of its own.
+func projectNameFree(tx *sql.Tx, name string, except, orgID int64, kind ProjectKind) error {
+	if kind == KindChores {
+		var n int
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM projects WHERE org_id = ? AND name = ? AND id != ?`, orgID, name, except).Scan(&n); err != nil {
+			return err
+		}
+		if n > 0 {
+			return userErr("这个组织里已经有叫「%s」的项目了", name)
+		}
+		return nil
+	}
+	var n int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM projects WHERE org_id = ? AND name = ? AND kind = 'chores'`, orgID, name).Scan(&n); err != nil {
+		return err
+	}
+	if n > 0 {
+		return userErr("这个组织的杂务已经叫「%s」了", name)
+	}
 	var org int64
 	var orgName string
 	err := tx.QueryRow(`SELECT p.org_id, COALESCE(o.name, '') FROM projects p LEFT JOIN orgs o ON o.id = p.org_id
-		WHERE p.name = ? AND p.id != ?`, name, except).Scan(&org, &orgName)
+		WHERE p.name = ? AND p.id != ? AND p.kind = 'project'`, name, except).Scan(&org, &orgName)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -262,7 +303,7 @@ func (s *Store) AddProject(d ProjectDraft, detected string) (Project, error) {
 		if _, err := orgIn(tx, org); err != nil {
 			return err
 		}
-		if err := projectNameFree(tx, d.Name, 0, org); err != nil {
+		if err := projectNameFree(tx, d.Name, 0, org, KindProject); err != nil {
 			return err
 		}
 		now := s.millis()
@@ -287,7 +328,7 @@ func (s *Store) AddProject(d ProjectDraft, detected string) (Project, error) {
 
 // EditProject replaces the name, folder and icon of the project with id,
 // and the icon detected in its folder; and its stage, when the draft has
-// one.
+// one. The chores take neither a folder nor another stage.
 func (s *Store) EditProject(id int64, d ProjectDraft, detected string) (Project, error) {
 	d, err := d.clean()
 	if err != nil {
@@ -302,7 +343,15 @@ func (s *Store) EditProject(id int64, d ProjectDraft, detected string) (Project,
 		if err != nil {
 			return err
 		}
-		if err := projectNameFree(tx, d.Name, id, cur.OrgID); err != nil {
+		if cur.Kind == KindChores {
+			if d.FolderPath != "" {
+				return errChoresFolder
+			}
+			if d.Stage != "" && d.Stage != cur.Stage {
+				return errChoresStage
+			}
+		}
+		if err := projectNameFree(tx, d.Name, id, cur.OrgID, cur.Kind); err != nil {
 			return err
 		}
 		now := s.millis()
@@ -332,6 +381,9 @@ func (s *Store) SetProjectStage(id int64, stage ProjectStage) (Project, error) {
 	}
 	var p Project
 	err := s.inTx(func(tx *sql.Tx) error {
+		if err := notChores(tx, id, errChoresStage); err != nil {
+			return err
+		}
 		now := s.millis()
 		res, err := tx.Exec(`UPDATE projects SET stage = ?1, stage_at = ?2, updated_at = ?2 WHERE id = ?3 AND stage != ?1`, stage, now, id)
 		if err != nil {
@@ -392,7 +444,7 @@ func (s *Store) RenameProject(id int64, name string) (Project, error) {
 		if err != nil {
 			return err
 		}
-		if err := projectNameFree(tx, name, id, cur.OrgID); err != nil {
+		if err := projectNameFree(tx, name, id, cur.OrgID, cur.Kind); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(`UPDATE projects SET name = ?, updated_at = ? WHERE id = ?`, name, s.millis(), id); err != nil {
@@ -420,6 +472,9 @@ func (s *Store) SetProjectFolder(id int64, path string) (Project, error) {
 			return Project{}, userErr("文件夹路径需要是完整路径")
 		}
 		path = filepath.Clean(path)
+		if err := notChores(s.db, id, errChoresFolder); err != nil {
+			return Project{}, err
+		}
 	}
 	// The icon found in the old folder is not the new one's.
 	return s.updateProject(id, `UPDATE projects SET
@@ -443,9 +498,13 @@ func (s *Store) updateProject(id int64, query string, value string) (Project, er
 	return p, err
 }
 
-// DeleteProject deletes the project with its modules and items.
+// DeleteProject deletes the project with its modules and items. The
+// chores cannot be deleted.
 func (s *Store) DeleteProject(id int64) error {
 	return s.inTx(func(tx *sql.Tx) error {
+		if err := notChores(tx, id, userErr("杂务不能删除")); err != nil {
+			return err
+		}
 		res, err := tx.Exec(`DELETE FROM projects WHERE id = ?`, id)
 		if err != nil {
 			return err
@@ -458,15 +517,39 @@ func (s *Store) DeleteProject(id int64) error {
 }
 
 // ReorderProjects puts the projects in the order of ids. Projects missing
-// from ids keep their order after those listed; unknown ids are ignored.
+// from ids keep their order after those listed; unknown ids, and those of
+// chores, which keep their place, are ignored.
 func (s *Store) ReorderProjects(ids []int64) error {
 	return s.inTx(func(tx *sql.Tx) error {
-		current, err := idsIn(tx, `SELECT id FROM projects ORDER BY sort_order, id`)
+		current, err := idsIn(tx, `SELECT id FROM projects WHERE kind = 'project' ORDER BY sort_order, id`)
 		if err != nil {
 			return err
 		}
 		return renumber(tx, `UPDATE projects SET sort_order = ? WHERE id = ?`, reorder(current, ids))
 	})
+}
+
+// What the chores do not take.
+var (
+	errChoresFolder = userErr("杂务不能绑定文件夹")
+	errChoresStage  = userErr("杂务没有阶段")
+)
+
+// notChores returns refusal when the project with id is the chores of its
+// organization, and ErrNotFound when there is none.
+func notChores(q queryer, id int64, refusal error) error {
+	var kind ProjectKind
+	err := q.QueryRow(`SELECT kind FROM projects WHERE id = ?`, id).Scan(&kind)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if kind == KindChores {
+		return refusal
+	}
+	return nil
 }
 
 // idsIn returns the ids a query selects, read to the end so that the one

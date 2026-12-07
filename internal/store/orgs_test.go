@@ -183,7 +183,7 @@ func TestOpenUpgradesVersion6(t *testing.T) {
 	if len(orgs) != 1 || orgs[0].ID != PersonalOrg || orgs[0].Name != "个人" || orgs[0].CreatedAt == 0 {
 		t.Fatalf("orgs = %+v", orgs)
 	}
-	projects := must(s.Projects())
+	projects := userProjects(t, s)
 	if len(projects) != 2 {
 		t.Fatalf("projects = %+v", projects)
 	}

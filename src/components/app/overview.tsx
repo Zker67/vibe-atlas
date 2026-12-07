@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import { useDebouncedSave } from "@/lib/debounce";
 import { Glide } from "@/lib/motion";
 import { stageInfo, STATUSES, TYPES, UNSORTED } from "@/lib/labels";
+import { isChores } from "@/lib/project-sort";
 import { dayKey, dayLabel, duration, elapsed, fullTime, useNow } from "@/lib/time";
 import { MarkdownEditor } from "@/components/editor/markdown-editor";
 import { Button } from "@/components/ui/button";
@@ -28,14 +29,14 @@ import { TypeChip, TypeIcon } from "./item-marks";
 
 const HISTORY_PAGE = 100;
 
-/** The project as a whole, summed up from its items. */
+/** The project as a whole, summed up from its items; the chores have no stages to show. */
 export function Overview({ project }: { project: Project }) {
   const overview = useAtlas((s) => (s.overview?.projectId === project.id ? s.overview : null));
   return (
     <Scroller className="flex-1">
       <div className="mx-auto flex max-w-5xl flex-col gap-4 px-6 py-5">
         <Description key={project.id} project={project} />
-        {overview && <StageHistory project={project} steps={overview.stages} />}
+        {overview && !isChores(project) && <StageHistory project={project} steps={overview.stages} />}
         {!overview ? null : total(overview.totals) === 0 ? (
           <Card className="items-center justify-center gap-2 py-14 text-center text-muted-foreground">
             <div className="grid size-12 place-items-center rounded-full bg-muted">
@@ -93,12 +94,16 @@ function Description({ project }: { project: Project }) {
   });
 
   return (
-    <Card icon={<FileText />} title="项目说明">
+    <Card icon={<FileText />} title={isChores(project) ? "说明" : "项目说明"}>
       <div className="px-2 pb-2">
         <MarkdownEditor
           className="min-h-20 rounded-md border border-transparent px-2 py-1 transition-[background-color,border-color,box-shadow] duration-200 hover:bg-muted/50 focus-within:border-ring focus-within:bg-transparent focus-within:ring-3 focus-within:ring-ring/30"
           value={project.description}
-          placeholder="这个项目是什么、目标和约定……用 Markdown 写，边写边预览"
+          placeholder={
+            isChores(project)
+              ? "放不属于任何项目的事：装个软件、试个技术……用 Markdown 写，边写边预览"
+              : "这个项目是什么、目标和约定……用 Markdown 写，边写边预览"
+          }
           onChange={schedule}
           onBlur={flush}
           onOpenLink={openLink}

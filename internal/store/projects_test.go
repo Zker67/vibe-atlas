@@ -144,7 +144,7 @@ func TestReorderProjects(t *testing.T) {
 	}
 	names := func() string {
 		var out []string
-		for _, p := range must(s.Projects()) {
+		for _, p := range userProjects(t, s) {
 			out = append(out, p.Name)
 		}
 		return strings.Join(out, "")
@@ -245,7 +245,7 @@ func TestOpenUpgradesVersion7(t *testing.T) {
 	if v := must(s.Version()); v != schemaVersion {
 		t.Fatalf("version = %d, want %d", v, schemaVersion)
 	}
-	projects := must(s.Projects())
+	projects := userProjects(t, s)
 	if len(projects) != 2 {
 		t.Fatalf("projects = %+v", projects)
 	}
@@ -398,13 +398,22 @@ func TestOpenUpgradesVersion9(t *testing.T) {
 
 	s := must(Open(path))
 	defer s.Close()
-	if v := must(s.Version()); v != schemaVersion || schemaVersion != 10 {
-		t.Fatalf("version = %d, want 10", v)
+	if v := must(s.Version()); v != schemaVersion {
+		t.Fatalf("version = %d, want %d", v, schemaVersion)
 	}
 	after := shape(s.db)
-	// Open marks settings once, past the migrations.
+	// Open marks settings once, past the migrations. Migration 10, past
+	// this one, gives projects a kind, the chores of the two organizations
+	// and their indexes (see TestOpenUpgradesVersion10).
 	delete(before, "settings")
 	delete(after, "settings")
+	delete(before, "projects")
+	if got := after["projects"]; !strings.HasSuffix(got, ",kind rows 4") {
+		t.Fatalf("projects after = %s", got)
+	}
+	delete(after, "projects")
+	delete(after, "projects_by_name")
+	delete(after, "projects_chores")
 	if !maps.Equal(before, after) {
 		t.Fatalf("shape before %v, after %v", before, after)
 	}

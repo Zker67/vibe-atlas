@@ -7,7 +7,7 @@ import (
 )
 
 // addChecks are the checks of smokeSectionAdd, each true when it passed.
-var addChecks = []string{"opened", "savedDoing", "flashSaysStatus", "statusReset", "oneOrgHidden", "orgShown", "orgSwitched", "orgBack", "orgHiddenAgain", "draftDetails", "draftSaved", "draftFolded"}
+var addChecks = []string{"opened", "savedDoing", "flashSaysStatus", "statusReset", "oneOrgHidden", "orgShown", "orgSwitched", "savedInChores", "orgBack", "orgHiddenAgain", "draftDetails", "draftSaved", "draftFolded"}
 
 // smokeSectionAdd adds items the new ways: the + of the 进行中 section of
 // the main window's queue opens quick capture set to 进行中, and what it
@@ -88,14 +88,25 @@ func (a *app) smokeSectionAdd(main, capture *mygo.Window) (map[string]any, error
 		key(document.querySelector("[data-capture-title]"), { key: "o", code: "KeyO", ctrlKey: true });
 		const listed = await until(() => option("冒烟新增组织"));
 		option("冒烟新增组织")?.click();
-		const empty = () => document.querySelector('input[aria-label="新项目的名字"]');
-		r.orgSwitched = listed && (await until(() => empty()?.placeholder.includes("「冒烟新增组织」还没有项目")));
-		if (empty()) key(empty(), { key: "o", code: "KeyO", ctrlKey: true });
+		// A new organization has its chores (杂务) alone: they are the project.
+		const titleField = () => document.querySelector("[data-capture-title]");
+		r.orgSwitched = listed && (await until(() => titleField() && footerHas("冒烟新增组织") && footerHas("杂务")));
+		const theirs = (await mygo.call("Atlas.Projects")).find((p) => p.orgId === org.id && p.kind === "chores");
+		if (titleField()) {
+			setValue(titleField(), "冒烟杂务记下的");
+			await sleep(50);
+			key(titleField(), { key: "Enter" });
+		}
+		let chore = null;
+		await until(async () => (chore = (await mygo.call("Atlas.Items", theirs?.id ?? 0)).find((i) => i.title === "冒烟杂务记下的")));
+		r.savedInChores = !!theirs && !!chore;
+		if (titleField()) key(titleField(), { key: "o", code: "KeyO", ctrlKey: true });
 		await until(() => option(personal.name));
 		option(personal.name)?.click();
-		r.orgBack = await until(() => document.querySelector("[data-capture-title]") && footerHas(personal.name));
+		r.orgBack = await until(() => titleField() && footerHas(personal.name));
 		await mygo.call("Atlas.DeleteOrg", org.id);
 		r.orgHiddenAgain = await until(() => !footerHas(personal.name));
+		if (chore) await mygo.call("Atlas.DeleteItems", [chore.id]);
 		return r;
 	`)
 	if err != nil {

@@ -224,7 +224,8 @@ func do[T any](a *Atlas, projectID int64, fn func(*store.Store) (T, error)) (T, 
 
 // ---- Projects ----
 
-// Projects returns every project, in the user's order.
+// Projects returns every project, in the user's order, then the chores
+// (杂务, kind chores) of each organization.
 func (a *Atlas) Projects() ([]store.Project, error) {
 	db, err := a.store()
 	if err != nil {
@@ -253,14 +254,15 @@ func (a *Atlas) SetProjectDescription(id int64, description string) (store.Proje
 
 // SetProjectStage moves a project to another stage: planning (立项中),
 // developing (开发中), testing (测试中), live (上线中), paused (搁置中) or
-// finished (完结).
+// finished (完结). The chores have no stage.
 func (a *Atlas) SetProjectStage(id int64, stage store.ProjectStage) (store.Project, error) {
 	return do(a, 0, func(db *store.Store) (store.Project, error) { return db.SetProjectStage(id, stage) })
 }
 
 // ProjectActivity returns how much each project of an organization has
 // moved lately, for 全部项目: when it last changed, and when each of its
-// items done since since (Unix milliseconds) was done.
+// items done since since (Unix milliseconds) was done. The chores come
+// last.
 func (a *Atlas) ProjectActivity(orgID, since int64) ([]store.ProjectActivity, error) {
 	db, err := a.store()
 	if err != nil {
@@ -302,7 +304,7 @@ func (a *Atlas) SearchNotes(query string) ([]store.NoteHit, error) {
 
 // ChooseProjectFolder asks for a folder and binds the project to it, with
 // the project's own icon found there. It returns the project unchanged
-// when the user cancels.
+// when the user cancels. The chores take no folder.
 func (a *Atlas) ChooseProjectFolder(ctx context.Context, id int64) (store.Project, error) {
 	db, err := a.store()
 	if err != nil {
@@ -311,6 +313,9 @@ func (a *Atlas) ChooseProjectFolder(ctx context.Context, id int64) (store.Projec
 	p, err := db.Project(id)
 	if err != nil {
 		return p, err
+	}
+	if p.Kind == store.KindChores {
+		return p, errors.New("杂务不能绑定文件夹")
 	}
 	opts := mygo.OpenDialogOptions{
 		Parent:      mygo.CallerWindow(ctx),
@@ -408,7 +413,8 @@ func projectFolder(db *store.Store, id int64) (string, error) {
 	return p.FolderPath, nil
 }
 
-// DeleteProject deletes a project with its modules and items.
+// DeleteProject deletes a project with its modules and items. The chores
+// cannot be deleted.
 func (a *Atlas) DeleteProject(id int64) error {
 	_, err := do(a, 0, func(db *store.Store) (struct{}, error) { return struct{}{}, db.DeleteProject(id) })
 	return err
@@ -432,7 +438,7 @@ func (a *Atlas) Orgs() ([]store.Org, error) {
 	return db.Orgs()
 }
 
-// CreateOrg adds an organization.
+// CreateOrg adds an organization, with its chores.
 func (a *Atlas) CreateOrg(draft store.OrgDraft) (store.Org, error) {
 	return do(a, 0, func(db *store.Store) (store.Org, error) { return db.CreateOrg(draft) })
 }
@@ -443,13 +449,14 @@ func (a *Atlas) EditOrg(id int64, draft store.OrgDraft) (store.Org, error) {
 }
 
 // DeleteOrg deletes an organization other than 个人; its projects move to
-// 个人. It returns how many moved.
+// 个人, and what its chores hold joins the chores of 个人. It returns how
+// many projects moved.
 func (a *Atlas) DeleteOrg(id int64) (int, error) {
 	return do(a, 0, func(db *store.Store) (int, error) { return db.DeleteOrg(id) })
 }
 
 // SetProjectOrg moves a project to another organization, at the end of its
-// projects.
+// projects. The chores stay in theirs.
 func (a *Atlas) SetProjectOrg(id, orgID int64) (store.Project, error) {
 	return do(a, 0, func(db *store.Store) (store.Project, error) { return db.SetProjectOrg(id, orgID) })
 }

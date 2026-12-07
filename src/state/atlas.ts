@@ -24,7 +24,7 @@ import {
 import { errorMessage, run, runOk } from "@/lib/api";
 import { brokenByMove } from "@/lib/deps";
 import { stageInfo } from "@/lib/labels";
-import { orderProjects, PROJECT_SORTS } from "@/lib/project-sort";
+import { isChores, orderProjects, PROJECT_SORTS } from "@/lib/project-sort";
 import {
   ancestors,
   applyMove,
@@ -709,10 +709,12 @@ export async function moveProjectToOrg(id: number, orgId: number) {
 
 // ---- Organizations ----
 
-/** Adds an organization and opens it. Throws its error, for the dialog to show. */
+/** Adds an organization and opens it, at its chores. Throws its error, for the dialog to show. */
 export async function createOrg(draft: OrgDraft): Promise<Org> {
   const o = await Atlas.createOrg(draft);
-  set((s) => ({ orgs: [...s.orgs, o] }));
+  // Its chores came with it.
+  const projects = await Atlas.projects().catch(() => get().projects);
+  set((s) => ({ orgs: [...s.orgs, o], projects }));
   switchOrg(o.id);
   return o;
 }
@@ -724,8 +726,14 @@ export async function editOrg(id: number, draft: OrgDraft): Promise<Org> {
   return o;
 }
 
-/** Deletes an organization; its projects move to 个人, which opens in its place, keeping the project open. */
+/**
+ * Deletes an organization; its projects move to 个人, which opens in its
+ * place, keeping the project open; what its chores hold joins those of
+ * 个人, which open in place of its chores.
+ */
 export async function deleteOrg(id: number) {
+  const theirs = get().projects.find((p) => p.orgId === id && isChores(p));
+  const merged = theirs ? theirs.counts.todo + theirs.counts.doing + theirs.counts.done : 0;
   const moved = await run(Atlas.deleteOrg(id));
   if (moved === undefined) return;
   const personal = get().orgs.find((o) => o.personal);
@@ -733,9 +741,13 @@ export async function deleteOrg(id: number) {
     set({ orgId: personal.id });
     void Atlas.setCurrentOrg(personal.id);
   }
+  const mine = personal && get().projects.find((p) => p.orgId === personal.id && isChores(p));
+  if (theirs && mine && get().projectId === theirs.id) set({ projectId: mine.id });
   set((s) => ({ orgs: s.orgs.filter((o) => o.id !== id) }));
   void refresh();
-  toast.success(moved > 0 ? `已删除，${moved} 个项目移到了「${personal?.name ?? "个人"}」` : "已删除");
+  const where = `「${personal?.name ?? "个人"}」`;
+  const parts = [moved > 0 && `${moved} 个项目移到了${where}`, merged > 0 && `杂务里的 ${merged} 条改进点并进了${where}的${mine?.name ?? "杂务"}`].filter(Boolean);
+  toast.success(parts.length ? `已删除，${parts.join("，")}` : "已删除");
 }
 
 /**

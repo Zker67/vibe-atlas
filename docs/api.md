@@ -13,8 +13,8 @@
 
 | 分组 | 方法 | 说明 |
 |---|---|---|
-| 组织 | `orgs`、`createOrg`、`editOrg`、`deleteOrg`、`setProjectOrg`、`setCurrentOrg` | `orgs` 是全部组织，「个人」（`personal` 为真）在最前，其余按建立的先后。`createOrg(draft)` / `editOrg(id, draft)` 收 `OrgDraft`（`name`、`icon`），重名报错。`deleteOrg(id)` 把它的项目移到「个人」并返回个数，删「个人」报错。`setProjectOrg(id, orgId)` 把项目移到另一个组织的最后，返回项目。`setCurrentOrg` 记下主窗口的当前组织（快速记录小窗跟着它），不发 `changed`；其余都发 `changed`（`projectId` 为 `0`） |
-| 项目 | `projects`、`createProject`、`renameProject`、`setProjectDescription`、`setProjectStage`、`deleteProject`、`reorderProjects` | `projects` 是所有组织的项目，按用户排序，前端按 `orgId` 筛出当前组织的，再把完结的放到侧栏底部；`createProject(name)` 放进当前组织，阶段是立项中；重名报错（跨所有组织检查，在别的组织时提示里写出组织名）。`setProjectStage(id, stage)` 收 `ProjectStage`，切到别的阶段时记下 `stageAt` 并追加一步阶段历程，切到当前阶段原样返回，未知的阶段报错。`projectActivity(orgId, since)` 给「全部项目」用：组织里每个项目（按用户排序）的 `ProjectActivity`，只读，不发 `changed`；组织不存在时报错。`orgItems(orgId)` 也给「全部项目」用：组织里所有项目的 `Item`，按进行中（开始时间）、待办（排序）、已完成（完成时间从新到旧）排，`note` 为空；只读，不发 `changed`；组织不存在时报错 |
+| 组织 | `orgs`、`createOrg`、`editOrg`、`deleteOrg`、`setProjectOrg`、`setCurrentOrg` | `orgs` 是全部组织，「个人」（`personal` 为真）在最前，其余按建立的先后。`createOrg(draft)` / `editOrg(id, draft)` 收 `OrgDraft`（`name`、`icon`），重名报错；`createOrg` 同时建好它的杂务。`deleteOrg(id)` 把它的项目移到「个人」并返回个数（不含杂务），它的杂务并进「个人」的杂务（模块按名称合并、改进点和回收站跟过去、流程图位置清掉、说明接在后面），删「个人」报错。`setProjectOrg(id, orgId)` 把项目移到另一个组织的最后，返回项目；杂务不能移，和那个组织的杂务同名时报错。`setCurrentOrg` 记下主窗口的当前组织（快速记录小窗跟着它），不发 `changed`；其余都发 `changed`（`projectId` 为 `0`） |
+| 项目 | `projects`、`createProject`、`renameProject`、`setProjectDescription`、`setProjectStage`、`deleteProject`、`reorderProjects` | `projects` 是所有组织的项目，按用户排序，之后是各组织的杂务（`kind` 为 `chores`），前端按 `orgId` 筛出当前组织的，杂务固定在侧栏上方，完结的放到侧栏底部；`createProject(name)` 放进当前组织，阶段是立项中；重名报错（跨所有组织检查，在别的组织时提示里写出组织名；和所在组织的杂务同名也报错）。`setProjectStage(id, stage)` 收 `ProjectStage`，切到别的阶段时记下 `stageAt` 并追加一步阶段历程，切到当前阶段原样返回，未知的阶段报错，杂务报错。`deleteProject`、`chooseProjectFolder` 遇到杂务报错，`reorderProjects` 忽略杂务。`projectActivity(orgId, since)` 给「全部项目」用：组织里每个项目（按用户排序，杂务在最后）的 `ProjectActivity`，只读，不发 `changed`；组织不存在时报错。`orgItems(orgId)` 也给「全部项目」用：组织里所有项目的 `Item`，按进行中（开始时间）、待办（排序）、已完成（完成时间从新到旧）排，`note` 为空；只读，不发 `changed`；组织不存在时报错 |
 | 项目文件夹 | `chooseProjectFolder`、`clearProjectFolder`、`openProjectFolder`、`newSessionInFolder` | 选择时弹出系统对话框，取消时原样返回项目；绑定时检测项目自己的图标，解除时清空检测结果；`newSessionInFolder` 按会话来源打开在这个文件夹新建会话的链接（Claude Code、Codex），没绑定、文件夹不存在、来源是 codeg 或不使用时报错 |
 | 项目弹窗与图标 | `chooseFolder`、`addProject`、`editProject`、`setProjectIcon`、`detectProjectIcon`、`setModuleIcon`、`chooseIconImage` | `chooseFolder(current)` 只弹系统对话框并检测，不保存：返回 `FolderChoice`（`path`，取消时为空；`name` 文件夹名；`icon` 检测到的图标或空）。`addProject(draft)` / `editProject(id, draft)` 收 `ProjectDraft`（`name`、`folderPath`、`icon`、`orgId`：新建时放进的组织，`0` 是「个人」，编辑时不看；`stage`：新建时为空是立项中，编辑时为空不改，和原来不同时记下 `stageAt`），名称为空且有文件夹时用文件夹名，文件夹变了时 Go 重新检测图标。`detectProjectIcon(id)` 重新检测并返回项目。`chooseIconImage()` 选一张本机图片（PNG、JPG、WebP、GIF、SVG），PNG / JPG / GIF 缩到 128 像素以内存成 PNG，WebP 和 SVG 原样，返回 `image:<文件名>`，取消时返回空；不写进任何项目或模块 |
 | 模块 | `modules`、`createModule`、`renameModule`、`deleteModule`、`reorderModules` | `deleteModule` 返回变成「未分类」的改进点条数 |
@@ -42,7 +42,7 @@
 | `changed` | 所有窗口 | `{ projectId }`：这个项目的模块或改进点变了；`0` 表示项目列表变了（重命名、删除模块也用 `0`）。窗口收到后重新读取 |
 | `settingsChanged` | 所有窗口 | 新的设置 |
 | `updateChanged` | 所有窗口 | 新的 `UpdateState`：检查、发现新版本、下载进度、失败、马上重启 |
-| `captureShown` | 快速记录小窗 | `{ orgId, projectId, moduleId, status, asked }`：主窗口的当前组织（小窗先列它的项目），以及每次呼出时建议记到的这个组织里的项目（主窗口当前项目 → 上次记录的项目 → 第一个项目；组织里没有项目时为 `0`）、模块（快捷键呼出时为 `0`）和状态（快捷键呼出时为 `todo`）。`asked` 为真表示由 `openCapture` 呼出，这时这些位置优先于草稿原来的位置 |
+| `captureShown` | 快速记录小窗 | `{ orgId, projectId, moduleId, status, asked }`：主窗口的当前组织（小窗先列它的项目），以及每次呼出时建议记到的这个组织里的项目（主窗口当前项目 → 上次记录的项目 → 第一个项目；组织里没有项目时是它的杂务）、模块（快捷键呼出时为 `0`）和状态（快捷键呼出时为 `todo`）。`asked` 为真表示由 `openCapture` 呼出，这时这些位置优先于草稿原来的位置 |
 
 ## 数据结构
 
@@ -50,7 +50,7 @@
 
 | 结构 | 主要字段 |
 |---|---|
-| `Project` | `id`、`name`、`description`（Markdown）、`folderPath`、`folderExists`、`icon`（用户选的，`""` 是自动）、`detectedIcon`（文件夹里检测到的，`image:<文件名>` 或空）、`orgId`（所在的组织）、`stage`（`planning` 立项中 / `developing` 开发中 / `testing` 测试中 / `live` 上线中 / `paused` 搁置中 / `finished` 完结）、`stageAt`（到这个阶段的时间）、`sortOrder`、`counts` |
+| `Project` | `id`、`name`、`description`（Markdown）、`folderPath`、`folderExists`、`icon`（用户选的，`""` 是自动）、`detectedIcon`（文件夹里检测到的，`image:<文件名>` 或空）、`orgId`（所在的组织）、`kind`（`project` 项目 / `chores` 组织的杂务：没有阶段和文件夹，不能删除、不能移到别的组织）、`stage`（`planning` 立项中 / `developing` 开发中 / `testing` 测试中 / `live` 上线中 / `paused` 搁置中 / `finished` 完结）、`stageAt`（到这个阶段的时间）、`sortOrder`、`counts` |
 | `Org` | `id`、`name`、`icon`（`""` 是默认图标）、`personal`（是不是「个人」）、`createdAt` |
 | `Module` | `id`、`projectId`、`name`、`icon`（`""` 是默认图标）、`sortOrder`、`counts` |
 | 图标的取值 | `""`（默认）、`lucide:<名称>`（内置图标，名称同 lucide-react）、`emoji:<emoji>`（最多 12 个码位）、`image:<文件名>`（数据目录 `images/` 里的图片，图标可以是 `.svg`，备注里的图片不收 SVG）。Go 端 `internal/store/icons.go` 校验，前端 `src/lib/icons.ts` 解析；不认识的内置图标名显示成默认图标 |
@@ -84,7 +84,7 @@ SQLite 文件，表结构在 [`internal/store/store.go`](../internal/store/store
 | 表 | 说明 |
 |---|---|
 | `orgs` | 组织：`name` 不区分英文大小写唯一，`icon` 是用户选的图标；`id = 1` 是「个人」，建表时插入，不能删除 |
-| `projects` | 项目名不区分英文大小写唯一（跨所有组织）；`org_id` 是所在的组织（默认 1，不设外键：SQLite 开着外键时加带 `REFERENCES` 的列只能默认空值，由 `internal/store/orgs.go` 保证指向存在的组织，删除组织时先把项目移到「个人」）；`icon` 是用户选的图标，`detected_icon` 是文件夹里检测到的（换文件夹时清空）；`stage` 是阶段（`CHECK` 只收五个值），`stage_at` 是到这个阶段的时间 |
+| `projects` | `kind` 是 `project`（项目）或 `chores`（组织的杂务，部分唯一索引 `projects_chores` 保证每个组织一个）；项目名在 `kind = 'project'` 之间不区分英文大小写唯一（跨所有组织，部分唯一索引 `projects_by_name`），杂务的名字只由 `internal/store/projects.go` 检查不和本组织的项目重名；`org_id` 是所在的组织（默认 1，不设外键：SQLite 开着外键时加带 `REFERENCES` 的列只能默认空值，由 `internal/store/orgs.go` 保证指向存在的组织，删除组织时先把项目移到「个人」、杂务并进「个人」的杂务）；`icon` 是用户选的图标，`detected_icon` 是文件夹里检测到的（换文件夹时清空）；`stage` 是阶段（`CHECK` 只收六个值；杂务存 `developing`，只是占位），`stage_at` 是到这个阶段的时间 |
 | `project_stages` | 阶段历程：每次到一个阶段一行（`project_id`、`stage`、`at`）；删除项目时一起删除；升级到版本 9 时每个项目写入当前阶段一行 |
 | `modules` | 同一项目内模块名唯一；删除项目时一起删除；`icon` 是用户选的图标 |
 | `items` | 删除项目时一起删除；删除模块时 `module_id` 置空（未分类）；`type`、`status` 有取值约束。`parent_id` 指向上级改进点（空是顶层），`sort_order` 是同一个上级下的顺序；`auto_title` 为 1 表示标题由程序按子改进点生成，用户改名后为 0；`done_with` 指向带着它一起完成的上级改进点（空表示不是跟着完成的），那条上级撤回完成时它跟着撤回，手动改状态或上级删除时清空 |
@@ -97,6 +97,6 @@ SQLite 文件，表结构在 [`internal/store/store.go`](../internal/store/store
 
 ## 变更规则
 
-- 结构版本记在 SQLite 的 `user_version`（当前为 10；版本 2 加了 `parent_id`、`auto_title`，版本 3 加了 `done_with`，版本 4 加了 `trash` 表，版本 5 加了项目的 `icon`、`detected_icon` 和模块的 `icon`，版本 6 加了 `item_deps`、`item_canvas` 表和回收站的 `deps`、`canvas_x`、`canvas_y`，版本 7 加了 `orgs` 表和项目的 `org_id`，原有项目都归到「个人」，版本 8 加了项目的 `stage`、`stage_at`，原有项目都是开发中、`stage_at` 取创建时间，版本 9 加了 `project_stages` 表，版本 10 让 `projects.stage` 和 `project_stages.stage` 收 `paused`）。改表结构时在 `migrations` 末尾追加一段迁移，每段迁移和版本号在同一个事务里提交，失败时数据库保持原样。SQLite 改不了 `CHECK` 等约束，要按官方流程重建表：把迁移号加进 `rebuilds`，它在固定的一条连接上关掉外键执行（开着外键删 `projects` 会级联删掉模块和改进点），提交前用 `PRAGMA foreign_key_check` 检查引用，之后重新打开外键。
+- 结构版本记在 SQLite 的 `user_version`（当前为 11；版本 2 加了 `parent_id`、`auto_title`，版本 3 加了 `done_with`，版本 4 加了 `trash` 表，版本 5 加了项目的 `icon`、`detected_icon` 和模块的 `icon`，版本 6 加了 `item_deps`、`item_canvas` 表和回收站的 `deps`、`canvas_x`、`canvas_y`，版本 7 加了 `orgs` 表和项目的 `org_id`，原有项目都归到「个人」，版本 8 加了项目的 `stage`、`stage_at`，原有项目都是开发中、`stage_at` 取创建时间，版本 9 加了 `project_stages` 表，版本 10 让 `projects.stage` 和 `project_stages.stage` 收 `paused`，版本 11 重建 `projects` 加了 `kind`、去掉名称的 `UNIQUE` 换成两个部分唯一索引，并给每个组织建好杂务，组织里已经有叫「杂务」的项目时叫「杂务 2」）。改表结构时在 `migrations` 末尾追加一段迁移，每段迁移和版本号在同一个事务里提交，失败时数据库保持原样。SQLite 改不了 `CHECK` 等约束，要按官方流程重建表：把迁移号加进 `rebuilds`，它在固定的一条连接上关掉外键执行（开着外键删 `projects` 会级联删掉模块和改进点），提交前用 `PRAGMA foreign_key_check` 检查引用，之后重新打开外键。
 - 数据文件的版本比程序新时拒绝打开，不覆盖。
 - 计划阶段的草案写入 `plans/`；确定后的长期合同同步到本文件。

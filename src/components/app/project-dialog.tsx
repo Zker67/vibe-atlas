@@ -5,13 +5,14 @@ import { errorMessage, run } from "@/lib/api";
 import { isComposing } from "@/lib/keys";
 import { cn } from "@/lib/utils";
 import { STAGES } from "@/lib/labels";
+import { isChores } from "@/lib/project-sort";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { addProject, createModule, createOrg, detectProjectIcon, editOrg, editProject, renameModule, setModuleIcon } from "@/state/atlas";
 import { useDialogs, type ModuleRequest, type OrgRequest, type ProjectRequest } from "@/state/dialogs";
-import { EntityIcon, orgFallback } from "./entity-icon";
+import { EntityIcon, orgFallback, projectFallback } from "./entity-icon";
 import { IconPopover } from "./icon-picker";
 import { Segments } from "./item-detail";
 
@@ -32,8 +33,11 @@ export function ProjectDialog() {
   );
 }
 
+/** Edits a project, or adds one; the chores (杂务) only take an icon and a name. */
 function ProjectForm({ request }: { request: ProjectRequest }) {
   const editing = request.project;
+  const chores = !!editing && isChores(editing);
+  const fallback = editing ? projectFallback(editing) : FolderKanban;
   const [name, setName] = useState(editing?.name ?? "");
   const [folder, setFolder] = useState(editing?.folderPath ?? "");
   const [folderExists, setFolderExists] = useState(editing ? editing.folderExists : true);
@@ -79,19 +83,21 @@ function ProjectForm({ request }: { request: ProjectRequest }) {
   return (
     <>
       <DialogHeader className="flex-row items-center gap-1.5">
-        <DialogTitle>{editing ? "编辑项目" : "新建项目"}</DialogTitle>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button
-              type="button"
-              aria-label="说明"
-              className="grid size-4 shrink-0 place-items-center rounded-full text-muted-foreground/70 transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
-            >
-              <Info className="size-3.5" />
-            </button>
-          </TooltipTrigger>
-          <TooltipContent side="top">选好文件夹后，没填的名称用文件夹名，图标自动用项目自己的。</TooltipContent>
-        </Tooltip>
+        <DialogTitle>{chores ? "编辑杂务" : editing ? "编辑项目" : "新建项目"}</DialogTitle>
+        {!chores && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                aria-label="说明"
+                className="grid size-4 shrink-0 place-items-center rounded-full text-muted-foreground/70 transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+              >
+                <Info className="size-3.5" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="top">选好文件夹后，没填的名称用文件夹名，图标自动用项目自己的。</TooltipContent>
+          </Tooltip>
+        )}
       </DialogHeader>
 
       <div className="flex min-w-0 items-start gap-3">
@@ -99,21 +105,25 @@ function ProjectForm({ request }: { request: ProjectRequest }) {
           open={picking}
           onOpenChange={setPicking}
           value={icon}
-          fallback={FolderKanban}
+          fallback={fallback}
           onPick={(i) => {
             setIcon(i);
             setPicking(false);
           }}
-          auto={{
-            detected,
-            hasFolder: !!folder,
-            onDetect: unchangedFolder
-              ? async () => {
-                  const p = await detectProjectIcon(editing.id);
-                  if (p) setDetected(p.detectedIcon);
+          auto={
+            chores
+              ? undefined
+              : {
+                  detected,
+                  hasFolder: !!folder,
+                  onDetect: unchangedFolder
+                    ? async () => {
+                        const p = await detectProjectIcon(editing.id);
+                        if (p) setDetected(p.detectedIcon);
+                      }
+                    : undefined,
                 }
-              : undefined,
-          }}
+          }
         >
           <button
             type="button"
@@ -122,7 +132,7 @@ function ProjectForm({ request }: { request: ProjectRequest }) {
           >
             <EntityIcon
               icon={shown}
-              fallback={FolderKanban}
+              fallback={fallback}
               className="size-9 text-muted-foreground transition-transform duration-200 group-hover:scale-90"
             />
             <span className="absolute inset-0 flex items-center justify-center rounded-xl bg-background/70 text-foreground opacity-0 backdrop-blur-[1px] transition-opacity duration-150 group-hover:opacity-100">
@@ -142,9 +152,9 @@ function ProjectForm({ request }: { request: ProjectRequest }) {
             autoFocus
             value={name}
             maxLength={60}
-            aria-label="项目名称"
+            aria-label={chores ? "杂务名称" : "项目名称"}
             aria-invalid={!!error}
-            placeholder={folder ? "留空就用文件夹名" : "项目名称，比如「鹈鹕骑自行车」"}
+            placeholder={chores ? "杂务名称" : folder ? "留空就用文件夹名" : "项目名称，比如「鹈鹕骑自行车」"}
             onChange={(e) => {
               setName(e.target.value);
               setError("");
@@ -156,7 +166,7 @@ function ProjectForm({ request }: { request: ProjectRequest }) {
               }
             }}
           />
-          {folder ? (
+          {chores ? null : folder ? (
             <div
               className={cn(
                 "flex h-8 min-w-0 items-center gap-1.5 rounded-lg bg-muted/60 pr-0.5 pl-2.5 text-xs animate-in fade-in-0",
@@ -203,17 +213,19 @@ function ProjectForm({ request }: { request: ProjectRequest }) {
         </div>
       </div>
 
-      <div className="flex min-w-0 items-center gap-3">
-        <span className="w-16 shrink-0 text-center text-xs text-muted-foreground">阶段</span>
-        {/* Six stages are too wide for one row of the dialog: two rows of three. */}
-        <Segments<ProjectStage>
-          label="项目阶段"
-          options={STAGES}
-          value={stage}
-          onPick={setStage}
-          className="grid h-auto flex-1 grid-cols-3 [&>button]:justify-center"
-        />
-      </div>
+      {!chores && (
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="w-16 shrink-0 text-center text-xs text-muted-foreground">阶段</span>
+          {/* Six stages are too wide for one row of the dialog: two rows of three. */}
+          <Segments<ProjectStage>
+            label="项目阶段"
+            options={STAGES}
+            value={stage}
+            onPick={setStage}
+            className="grid h-auto flex-1 grid-cols-3 [&>button]:justify-center"
+          />
+        </div>
+      )}
 
       <DialogFooter>
         <Button variant="outline" onClick={closeProject}>

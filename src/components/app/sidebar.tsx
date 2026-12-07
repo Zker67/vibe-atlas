@@ -15,6 +15,7 @@ import {
   Settings,
   SquarePen,
   Trash2,
+  Wrench,
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactElement, type ReactNode, type RefObject } from "react";
@@ -24,7 +25,7 @@ import { run } from "@/lib/api";
 import { isComposing } from "@/lib/keys";
 import { Glide, useFlip } from "@/lib/motion";
 import { stageInfo, UNSORTED } from "@/lib/labels";
-import { DEFAULT_PROJECT_SORT, FADED_ICON, PROJECT_SORTS, stageFaded, type ProjectSort } from "@/lib/project-sort";
+import { DEFAULT_PROJECT_SORT, FADED_ICON, isChores, PROJECT_SORTS, stageFaded, type ProjectSort } from "@/lib/project-sort";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -65,7 +66,7 @@ import {
 } from "@/state/atlas";
 import { askConfirm, askModule, askProject, openHelp, openSettings } from "@/state/dialogs";
 import { setModulesOpen, setProjectSort, toggleFinished, useSidebar } from "@/state/sidebar";
-import { ModuleIcon, OrgIcon, ProjectIcon } from "./entity-icon";
+import { ModuleIcon, OrgIcon, ProjectIcon, projectFallback } from "./entity-icon";
 import { IconButton } from "./icon-button";
 import { IconPopover } from "./icon-picker";
 import { useModuleDropOver, useProjectDropOver } from "./queue";
@@ -311,24 +312,28 @@ function Row({ icon: Icon, iconNode, label, count, active, onClick, doing, tipNo
 }
 
 /**
- * 全部项目 first, then the organization's projects in the order picked
- * (by stage, by name, or the user's own; a drag makes it the user's own), the
- * finished ones in their own list at the bottom under 已完结 N, folded
- * away until opened; the project open shows there even so. As a sorted
- * order changes, the rows slide to their new places.
+ * 全部项目 first, then the organization's chores (杂务), in their place
+ * whatever the order, then its projects in the order picked (by stage, by
+ * name, or the user's own; a drag makes it the user's own), the finished
+ * ones in their own list at the bottom under 已完结 N, folded away until
+ * opened; the project open shows there even so. As a sorted order
+ * changes, the rows slide to their new places.
  */
 function Projects() {
-  const projects = useOrgProjects();
+  const all = useOrgProjects();
   const board = useAtlas((s) => s.view === "projects");
   // On 全部项目, its row is the one picked.
   const projectId = useAtlas((s) => (s.view === "projects" ? 0 : s.projectId));
   const openId = useAtlas((s) => s.projectId);
   const orgId = useAtlas((s) => s.orgId);
   const finishedOpen = useSidebar((s) => s.finishedOpen);
+  const collapsed = useSidebar((s) => s.collapsed);
   const sort = useSidebar((s) => s.projectSort);
   const custom = sort === "custom";
   const viewport = useRef<HTMLDivElement>(null);
   useFlip(viewport, String(orgId));
+  const chores = all.find(isChores);
+  const projects = all.filter((p) => !isChores(p));
   const going = projects.filter((p) => p.stage !== "finished");
   const finished = projects.filter((p) => p.stage === "finished");
   const finishedShown = finishedOpen ? finished : finished.filter((p) => p.id === openId);
@@ -345,6 +350,17 @@ function Projects() {
             active={board}
             onClick={() => setView(board ? "queue" : "projects")}
           />
+        )}
+        {chores && <ChoresRow project={chores} active={chores.id === projectId} />}
+        {projects.length === 0 && !collapsed && (
+          <button
+            type="button"
+            onClick={newProject}
+            className="signal-row flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-muted-foreground transition-colors duration-150 hover:bg-sidebar-accent/60 hover:text-foreground"
+          >
+            <Plus className="size-4 shrink-0" />
+            <span className="min-w-0 flex-1 truncate">还没有项目，新建一个</span>
+          </button>
         )}
         <SortableList ids={going.map((p) => p.id)} onMove={(id, overId) => moveProject(id, overId)}>
           {going.map((p) => (
@@ -513,6 +529,47 @@ function ProjectRow({ project: p, active, flip }: { project: Project; active: bo
 }
 
 /**
+ * The organization's chores (杂务) in the sidebar: a project row in a fixed
+ * place, not dragged, with no stage; double-clicked to rename. Its menu
+ * only edits its name and icon: it cannot be deleted or moved.
+ */
+function ChoresRow({ project: p, active }: { project: Project; active: boolean }) {
+  const [renaming, setRenaming] = useState(false);
+  const collapsed = useSidebar((s) => s.collapsed);
+  const iconClass = rowIcon(active);
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger asChild>
+        <div>
+          <Row
+            icon={Wrench}
+            iconNode={collapsed ? <ProjectIcon project={p} className={iconClass} /> : <ProjectIconSpot project={p} className={iconClass} />}
+            label={p.name}
+            count={p.counts.todo + p.counts.doing}
+            doing={p.counts.doing > 0}
+            active={active}
+            dropProject={p.id}
+            onClick={() => openProject(p.id)}
+            onDoubleClick={renaming ? undefined : () => setRenaming(true)}
+            editor={
+              renaming ? (
+                <NameInput name={p.name} label="杂务名称" maxLength={60} onSave={(name) => renameProject(p.id, name)} onDone={() => setRenaming(false)} />
+              ) : undefined
+            }
+          />
+        </div>
+      </ContextMenuTrigger>
+      <ContextMenuContent>
+        <ContextMenuItem onSelect={() => askProject(p)}>
+          <SquarePen />
+          编辑杂务
+        </ContextMenuItem>
+      </ContextMenuContent>
+    </ContextMenu>
+  );
+}
+
+/**
  * The icon of a row, which a click changes in a picker by it, as a double
  * click renames. The popover's trigger passes its props and ref through.
  */
@@ -546,11 +603,12 @@ function ProjectIconSpot({ project: p, className }: { project: Project; classNam
       onOpenChange={setOpen}
       side="right"
       value={p.icon}
-      fallback={FolderKanban}
+      fallback={projectFallback(p)}
       onPick={async (icon) => {
         if (await setProjectIcon(p.id, icon)) setOpen(false);
       }}
-      auto={{ detected: p.detectedIcon, hasFolder: !!p.folderPath, onDetect: async () => void (await detectProjectIcon(p.id)) }}
+      // The chores have no folder: their default icon, as a module's.
+      auto={isChores(p) ? undefined : { detected: p.detectedIcon, hasFolder: !!p.folderPath, onDetect: async () => void (await detectProjectIcon(p.id)) }}
     >
       <IconSpot open={open}>
         <ProjectIcon project={p} className={className} />

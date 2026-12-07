@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
-import { Boxes, Building2, FolderKanban, User, type LucideIcon } from "lucide-react";
-import { Atlas } from "@/mygo";
+import { Boxes, Building2, FolderKanban, User, Wrench, type LucideIcon } from "lucide-react";
+import { Atlas, type ProjectKind } from "@/mygo";
 import { parseIcon, projectIcon } from "@/lib/icons";
 import { cn } from "@/lib/utils";
 
@@ -56,9 +56,12 @@ export function EntityIcon({ icon, fallback: Fallback, className }: EntityIconPr
   return <Fallback className={box} aria-hidden />;
 }
 
-/** A project's icon: the one chosen, else its own found in its folder, else the folder icon. */
-export function ProjectIcon({ project, className }: { project: { icon: string; detectedIcon: string }; className?: string }) {
-  return <EntityIcon icon={projectIcon(project)} fallback={FolderKanban} className={className} />;
+/** The default icon of a project: a wrench for the chores (杂务), the folder icon for the others. */
+export const projectFallback = (project: { kind?: ProjectKind }): LucideIcon => (project.kind === "chores" ? Wrench : FolderKanban);
+
+/** A project's icon: the one chosen, else its own found in its folder, else its default one. */
+export function ProjectIcon({ project, className }: { project: { icon: string; detectedIcon: string; kind?: ProjectKind }; className?: string }) {
+  return <EntityIcon icon={projectIcon(project)} fallback={projectFallback(project)} className={className} />;
 }
 
 /** A module's icon, or the default one. */

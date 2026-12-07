@@ -5,12 +5,12 @@ import { errorMessage } from "@/lib/api";
 import { projectIcon } from "@/lib/icons";
 import { isComposing } from "@/lib/keys";
 import { nextType, STATUSES, statusInfo, typeInfo, UNSORTED } from "@/lib/labels";
-import { orderProjects, readProjectSort, stageFaded } from "@/lib/project-sort";
+import { isChores, orderProjects, readProjectSort, stageFaded } from "@/lib/project-sort";
 import { cn } from "@/lib/utils";
 import { Kbd } from "@/components/ui/kbd";
 import { TypeChip } from "@/components/app/item-marks";
 import { AgentIcon } from "@/components/app/agent-icon";
-import { EntityIcon, orgFallback } from "@/components/app/entity-icon";
+import { EntityIcon, orgFallback, projectFallback } from "@/components/app/entity-icon";
 import { SessionPicker } from "@/components/app/session-picker";
 import { rememberSession, sessionLabel, useSessionLook } from "@/state/sessions";
 
@@ -101,7 +101,8 @@ export function CaptureApp() {
     // Not known yet: the settings or the panel showing will tell.
     if (!orgId.current) return;
     setOrgShown(orgId.current);
-    // In the order picked in the main window's sidebar, the finished ones last, as everywhere a project is picked.
+    // In the order picked in the main window's sidebar, the chores first and
+    // the finished ones last, as everywhere a project is picked.
     const list = orderProjects(
       (await Atlas.projects()).filter((p) => p.orgId === orgId.current),
       readProjectSort(),
@@ -109,7 +110,8 @@ export function CaptureApp() {
     setProjects(list);
     setProjectId((current) => {
       const pick = want || current;
-      return list.some((p) => p.id === pick) ? pick : (list[0]?.id ?? 0);
+      // None asked: the first project, else the chores.
+      return list.some((p) => p.id === pick) ? pick : ((list.find((p) => !isChores(p)) ?? list[0])?.id ?? 0);
     });
     setReady(true);
   }, []);
@@ -474,7 +476,7 @@ export function CaptureApp() {
           choices={projects.map((p) => ({
             id: p.id,
             name: p.name,
-            icon: FolderKanban,
+            icon: projectFallback(p),
             own: projectIcon(p),
             open: p.counts.todo + p.counts.doing,
             faded: stageFaded(p.stage),
@@ -607,7 +609,7 @@ export function CaptureApp() {
           </>
         )}
         <PickButton
-          icon={FolderKanban}
+          icon={project ? projectFallback(project) : FolderKanban}
           own={project ? projectIcon(project) : ""}
           label={project?.name ?? ""}
           open={picking === "project"}

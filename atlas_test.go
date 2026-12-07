@@ -268,7 +268,7 @@ func TestCaptureStartsInTheCurrentOrg(t *testing.T) {
 	}
 	want(work.ID, site.ID)
 
-	// An organization without projects, then gone: back to 个人.
+	// An organization without projects: its chores (杂务); then gone: back to 个人.
 	empty, err := db.CreateOrg(store.OrgDraft{Name: "空的"})
 	if err != nil {
 		t.Fatal(err)
@@ -276,7 +276,20 @@ func TestCaptureStartsInTheCurrentOrg(t *testing.T) {
 	if err := a.SetCurrentOrg(empty.ID); err != nil {
 		t.Fatal(err)
 	}
-	want(empty.ID, 0)
+	projects, err := db.Projects()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var chores int64
+	for _, p := range projects {
+		if p.OrgID == empty.ID && p.Kind == store.KindChores {
+			chores = p.ID
+		}
+	}
+	if chores == 0 {
+		t.Fatal("the new organization has no chores")
+	}
+	want(empty.ID, chores)
 	if _, err := db.DeleteOrg(empty.ID); err != nil {
 		t.Fatal(err)
 	}

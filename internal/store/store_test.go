@@ -45,6 +45,33 @@ func must[T any](v T, err error) T {
 	return v
 }
 
+// userProjects returns the projects the user added, without the chores.
+func userProjects(t *testing.T, s *Store) []Project {
+	t.Helper()
+	var out []Project
+	for _, p := range must(s.Projects()) {
+		if p.Kind == KindProject {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// chores returns the chores of organization orgID.
+func chores(t *testing.T, s *Store, orgID int64) Project {
+	t.Helper()
+	var found []Project
+	for _, p := range must(s.Projects()) {
+		if p.Kind == KindChores && p.OrgID == orgID {
+			found = append(found, p)
+		}
+	}
+	if len(found) != 1 {
+		t.Fatalf("organization %d has %d chores", orgID, len(found))
+	}
+	return found[0]
+}
+
 // wantUserErr fails unless err is an *Error whose message contains part.
 func wantUserErr(t *testing.T, err error, part string) {
 	t.Helper()
@@ -81,7 +108,7 @@ func TestOpenInFolderWithSpacesAndChinese(t *testing.T) {
 	}
 	s2 := must(Open(path))
 	defer s2.Close()
-	if ps := must(s2.Projects()); len(ps) != 1 || ps[0].Name != "规则恐怖" {
+	if ps := userProjects(t, s2); len(ps) != 1 || ps[0].Name != "规则恐怖" {
 		t.Fatalf("after reopening, projects = %+v", ps)
 	}
 }
@@ -176,7 +203,7 @@ func TestKilledProcessKeepsData(t *testing.T) {
 
 	s := must(Open(path))
 	defer s.Close()
-	ps := must(s.Projects())
+	ps := userProjects(t, s)
 	if len(ps) != 1 {
 		t.Fatalf("projects = %+v", ps)
 	}

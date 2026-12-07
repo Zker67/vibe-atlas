@@ -32,7 +32,9 @@ func (a *app) smokeSidebar(main *mygo.Window) (map[string]any, error) {
 		toggle();
 		out.collapses = await until(() => aside().hasAttribute("data-collapsed") && aside().offsetWidth <= 64);
 		const row = () => aside().querySelector('button[aria-label="' + name + '"]');
-		out.iconsOnly = (await until(() => row())) && !aside().textContent.includes(name) && !aside().textContent.includes("回收站");
+		// The chores (杂务) keep their place in the rail too.
+		out.iconsOnly = (await until(() => row())) && !aside().textContent.includes(name) && !aside().textContent.includes("回收站") &&
+			!!aside().querySelector('button[aria-label="杂务"]');
 		out.remembered = localStorage.getItem("vibe-atlas-sidebar-collapsed") === "1";
 		row().click();
 		out.iconOpens = await until(() => row()?.getAttribute("data-active") === "true");

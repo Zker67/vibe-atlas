@@ -4,7 +4,7 @@ import type { Project, ProjectActivity, ProjectStage } from "@/mygo";
 import { isComposing, isTypingTarget, overlayOpen } from "@/lib/keys";
 import { STAGES, stageInfo, statusInfo } from "@/lib/labels";
 import { Glide, reducedMotion } from "@/lib/motion";
-import { FADED_ICON, stageFaded } from "@/lib/project-sort";
+import { FADED_ICON, isChores, stageFaded } from "@/lib/project-sort";
 import { dayKey, dayLabel, elapsed, fullTime, useNow } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -58,7 +58,11 @@ function lastDays(done: number[], count: number, now: number): Day[] {
  * the items under them, by project, are listed of.
  */
 export function ProjectsBoard() {
-  const projects = useOrgProjects();
+  const all = useOrgProjects();
+  // The chores are no project: not counted, staged or carded, but what is
+  // done there counts, and their items are listed, first.
+  const chores = all.find(isChores);
+  const projects = useMemo(() => all.filter((p) => !isChores(p)), [all]);
   const org = useAtlas((s) => s.orgs.find((o) => o.id === s.orgId));
   const activity = useAtlas((s) => (s.activityOrg === s.orgId ? s.activity : null));
   const [filter, setFilter] = useState<ProjectStage | null>(null);
@@ -77,6 +81,8 @@ export function ProjectsBoard() {
   }, [filter]);
 
   const shown = filter ? projects.filter((p) => p.stage === filter) : projects;
+  // The chores have no stage: a stage picked leaves them out.
+  const worked = useMemo(() => (chores && !filter ? [chores, ...shown] : shown), [chores, filter, shown]);
   const activityOf = useMemo(() => new Map((activity ?? []).map((a) => [a.projectId, a])), [activity]);
   const { scroller, active, jump, onScroll } = useSectionSpy();
   const tag = filter && <StageTag stage={filter} />;
@@ -113,10 +119,10 @@ export function ProjectsBoard() {
               <ProjectGroups projects={shown} filter={filter} activityOf={activityOf} now={now} />
             </section>
             <section data-board="pace" className="flex flex-col">
-              <ActivityCard projects={shown} activityOf={activityOf} ready={!!activity} now={now} tag={tag} />
+              <ActivityCard projects={worked} activityOf={activityOf} ready={!!activity} now={now} tag={tag} />
             </section>
             <section data-board="items" className="flex flex-col">
-              <BoardItems projects={shown} tag={tag} />
+              <BoardItems projects={worked} tag={tag} />
             </section>
           </div>
         </Scroller>
@@ -375,7 +381,8 @@ function ActivityCard({
   const all = days.reduce((n, d) => n + d.n, 0);
   const week = days.slice(-7).reduce((n, d) => n + d.n, 0);
   const weekStart = days.at(-7)?.at ?? now;
-  const moving = projects.filter((p) => (activityOf.get(p.id)?.lastActive ?? 0) >= weekStart).length;
+  // Projects only: the chores count for what was done, not here.
+  const moving = projects.filter((p) => !isChores(p) && (activityOf.get(p.id)?.lastActive ?? 0) >= weekStart).length;
   const best = Math.max(0, ...days.map((d) => d.n));
   return (
     <Card

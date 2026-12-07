@@ -17,6 +17,7 @@ import {
 import type { Project } from "@/mygo";
 import { cn } from "@/lib/utils";
 import { statusInfo, TYPES } from "@/lib/labels";
+import { isChores } from "@/lib/project-sort";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -135,11 +136,16 @@ function NewSessionButton({ project }: { project: Project }) {
   );
 }
 
-/** The open project's first row, atop the queue column, the flow chart or the overview. */
+/**
+ * The open project's first row, atop the queue column, the flow chart or
+ * the overview. The chores have no stage, folder or session, and their
+ * menu only edits them.
+ */
 export function ProjectBar({ project }: { project: Project }) {
   const view = useAtlas((s) => s.view);
   const orgs = useAtlas((s) => s.orgs);
-  const otherOrgs = orgs.filter((o) => o.id !== project.orgId);
+  const chores = isChores(project);
+  const otherOrgs = chores ? [] : orgs.filter((o) => o.id !== project.orgId);
 
   return (
     <div className="@container flex h-12 shrink-0 items-center gap-1 border-b px-2">
@@ -154,14 +160,16 @@ export function ProjectBar({ project }: { project: Project }) {
         <DropdownMenuContent align="start" className="w-48">
           <DropdownMenuItem onSelect={() => askProject(project)}>
             <SquarePen />
-            编辑项目
+            {chores ? "编辑杂务" : "编辑项目"}
           </DropdownMenuItem>
-          <StageDropdownSub project={project} />
-          <DropdownMenuItem onSelect={() => void chooseProjectFolder(project.id)}>
-            <FolderPlus />
-            {project.folderPath ? "更换文件夹" : "绑定文件夹"}
-          </DropdownMenuItem>
-          {project.folderPath && (
+          {!chores && <StageDropdownSub project={project} />}
+          {!chores && (
+            <DropdownMenuItem onSelect={() => void chooseProjectFolder(project.id)}>
+              <FolderPlus />
+              {project.folderPath ? "更换文件夹" : "绑定文件夹"}
+            </DropdownMenuItem>
+          )}
+          {!chores && project.folderPath && (
             <DropdownMenuItem onSelect={() => void clearProjectFolder(project.id)}>
               <FolderX />
               解除绑定
@@ -183,18 +191,22 @@ export function ProjectBar({ project }: { project: Project }) {
               </DropdownMenuSubContent>
             </DropdownMenuSub>
           )}
-          <DropdownMenuSeparator />
-          <DropdownMenuItem variant="destructive" onSelect={() => confirmDeleteProject(project)}>
-            <Trash2 />
-            删除项目
-          </DropdownMenuItem>
+          {!chores && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem variant="destructive" onSelect={() => confirmDeleteProject(project)}>
+                <Trash2 />
+                删除项目
+              </DropdownMenuItem>
+            </>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
-      <StageButton project={project} />
+      {!chores && <StageButton project={project} />}
       {/* On the right, before the views. */}
       <div className="ml-auto flex min-w-0 items-center">
-        <NewSessionButton project={project} />
-        <FolderButton project={project} />
+        {!chores && <NewSessionButton project={project} />}
+        {!chores && <FolderButton project={project} />}
       </div>
 
       {/* A segmented control: a faint track, the chosen part raised. */}

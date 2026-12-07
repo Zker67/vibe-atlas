@@ -7,13 +7,14 @@ import (
 )
 
 // orgChecks are the checks of smokeOrgs, each true when it passed.
-var orgChecks = []string{"personalShown", "listed", "switches", "othersHidden", "recorded", "createdInOrg", "deletable", "backHome", "deleted"}
+var orgChecks = []string{"personalShown", "listed", "switches", "othersHidden", "choresOpen", "recorded", "createdInOrg", "deletable", "backHome", "deleted", "choresMerged"}
 
 // smokeOrgs switches organizations from the title bar: it shows 个人 in
 // place of the app's name; a new organization is in its list, and picking
-// it leaves the sidebar without the projects of 个人; a project created
-// there goes to it; back in 个人, the project open before opens again.
-// Deleting the organization moves its project to 个人.
+// it leaves the sidebar without the projects of 个人, its chores (杂务)
+// open; a project created there goes to it; back in 个人, the project open
+// before opens again. Deleting the organization moves its project to 个人,
+// and the items of its chores to those of 个人.
 func (a *app) smokeOrgs(main *mygo.Window) (map[string]any, error) {
 	result, err := mygo.EvalAs[map[string]any](main.Page(), `
 		const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -57,10 +58,14 @@ func (a *app) smokeOrgs(main *mygo.Window) (map[string]any, error) {
 			return !!menuItem("冒烟组织");
 		})) && !!menuItem("新建组织") && !menuItem("删除组织");
 		out.switches = (await pick("冒烟组织")) && (await until(() => bar().textContent.includes("冒烟组织")));
-		out.othersHidden = await until(() => !aside().textContent.includes(home) && document.body.innerText.includes("「冒烟组织」还没有项目"));
+		out.othersHidden = await until(() => !aside().textContent.includes(home) && aside().textContent.includes("还没有项目"));
+		const choresOf = async (id) => (await mygo.call("Atlas.Projects")).find((p) => p.orgId === id && p.kind === "chores");
+		const theirs = await choresOf(org.id);
+		out.choresOpen = !!theirs && theirs.name === "杂务" && (await until(() => active().some((t) => t.includes("杂务"))));
+		const chore = theirs && (await mygo.call("Atlas.CreateItem", { projectId: theirs.id, parentId: 0, moduleId: 0, type: "improve", title: "冒烟杂务" }));
 		out.recorded = await until(async () => (await mygo.call("Atlas.Settings")).currentOrgId === org.id);
 		const made = await mygo.call("Atlas.CreateProject", "冒烟组织项目");
-		out.createdInOrg = made.orgId === org.id && (await until(() => active().some((t) => t.includes("冒烟组织项目"))));
+		out.createdInOrg = made.orgId === org.id && (await until(() => aside().textContent.includes("冒烟组织项目") && !aside().textContent.includes("还没有项目")));
 		out.deletable = await until(async () => {
 			if (!menu()) await openMenu();
 			return !!menuItem("删除组织");
@@ -69,7 +74,11 @@ func (a *app) smokeOrgs(main *mygo.Window) (map[string]any, error) {
 			(await until(() => bar().textContent.includes(personal.name) && active().some((t) => t.includes(home)) && !aside().textContent.includes("冒烟组织项目")));
 		const moved = await mygo.call("Atlas.DeleteOrg", org.id);
 		out.deleted = moved === 1 && (await mygo.call("Atlas.Projects")).find((p) => p.id === made.id)?.orgId === personal.id;
+		const mine = await choresOf(personal.id);
+		out.choresMerged = !!chore && !!mine && !(await choresOf(org.id)) &&
+			(await mygo.call("Atlas.Items", mine.id)).some((i) => i.id === chore.id);
 		await mygo.call("Atlas.DeleteProject", made.id);
+		if (chore) await mygo.call("Atlas.DeleteItems", [chore.id]);
 		return out;
 	`)
 	if err != nil {

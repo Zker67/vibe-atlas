@@ -123,7 +123,7 @@ func (s *Store) millis() int64 { return s.now().UnixMilli() }
 
 // schemaVersion is the structure this code reads and writes, kept in the
 // database's user_version.
-const schemaVersion = 10
+const schemaVersion = 11
 
 // migrations[v] brings a database from version v to v+1.
 var migrations = []string{
@@ -306,13 +306,48 @@ INSERT INTO project_stages_new (id, project_id, stage, at) SELECT id, project_id
 DROP TABLE project_stages;
 ALTER TABLE project_stages_new RENAME TO project_stages;
 CREATE INDEX project_stages_by_project ON project_stages (project_id, at);`,
+	// 杂务 (chores): one project of kind chores in every organization, for
+	// what belongs to no project. Each organization's is named 杂务, so the
+	// names are no longer unique in the table: those of the projects the
+	// user adds stay unique among them, by a partial index, and one chores
+	// per organization by another. projects is built anew as in 9, without
+	// the UNIQUE. A chores takes 杂务 2 where the organization has a project
+	// named 杂务 already. Its stage only fills the column; no history.
+	10: `
+CREATE TABLE projects_new (
+	id            INTEGER PRIMARY KEY,
+	name          TEXT    NOT NULL COLLATE NOCASE,
+	description   TEXT    NOT NULL DEFAULT '',
+	folder_path   TEXT    NOT NULL DEFAULT '',
+	sort_order    INTEGER NOT NULL,
+	created_at    INTEGER NOT NULL,
+	updated_at    INTEGER NOT NULL,
+	icon          TEXT    NOT NULL DEFAULT '',
+	detected_icon TEXT    NOT NULL DEFAULT '',
+	org_id        INTEGER NOT NULL DEFAULT 1,
+	stage         TEXT    NOT NULL DEFAULT 'developing'
+		CHECK (stage IN ('planning', 'developing', 'testing', 'live', 'paused', 'finished')),
+	stage_at      INTEGER NOT NULL DEFAULT 0,
+	kind          TEXT    NOT NULL DEFAULT 'project' CHECK (kind IN ('project', 'chores'))
+);
+INSERT INTO projects_new (id, name, description, folder_path, sort_order, created_at, updated_at, icon, detected_icon, org_id, stage, stage_at)
+	SELECT id, name, description, folder_path, sort_order, created_at, updated_at, icon, detected_icon, org_id, stage, stage_at FROM projects;
+DROP TABLE projects;
+ALTER TABLE projects_new RENAME TO projects;
+CREATE INDEX projects_by_org ON projects (org_id);
+CREATE UNIQUE INDEX projects_by_name ON projects (name) WHERE kind = 'project';
+CREATE UNIQUE INDEX projects_chores ON projects (org_id) WHERE kind = 'chores';
+INSERT INTO projects (name, sort_order, created_at, updated_at, org_id, stage, stage_at, kind)
+	SELECT CASE WHEN EXISTS (SELECT 1 FROM projects p WHERE p.org_id = o.id AND p.name = '杂务') THEN '杂务 2' ELSE '杂务' END,
+		0, n.at, n.at, o.id, 'developing', n.at, 'chores'
+	FROM orgs o, (SELECT CAST(strftime('%s', 'now') AS INTEGER) * 1000 AS at) n ORDER BY o.id;`,
 }
 
 // rebuilds are the migrations that build anew a table others refer to.
 // They run with foreign keys off, as SQLite asks: on, dropping the old
 // projects would delete their modules and items. Before they commit, the
 // references are checked.
-var rebuilds = map[int]bool{9: true}
+var rebuilds = map[int]bool{9: true, 10: true}
 
 // migrate applies the migrations the database lacks, each in a transaction
 // with its version, so a failure leaves the database as it was.

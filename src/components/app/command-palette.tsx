@@ -29,7 +29,7 @@ import { Atlas, type Item, type NoteHit, type Org, type Project, type Theme } fr
 import { run } from "@/lib/api";
 import { isComposing } from "@/lib/keys";
 import { stageInfo, statusInfo } from "@/lib/labels";
-import { FADED_ICON, stageFaded } from "@/lib/project-sort";
+import { FADED_ICON, isChores, stageFaded } from "@/lib/project-sort";
 import { marksOf, matchText, parseQuery, pieces, type Hit, type Query } from "@/lib/search";
 import { cn } from "@/lib/utils";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -106,7 +106,13 @@ function useCommands(): Command[] {
     if (project) {
       out.push(
         { id: "new-module", label: "新建模块", icon: Boxes, run: () => askModule() },
-        { id: "edit-project", label: `编辑项目「${project.name}」`, keywords: "改名 图标 文件夹", icon: SquarePen, run: () => askProject(project) },
+        {
+          id: "edit-project",
+          label: isChores(project) ? `编辑杂务「${project.name}」` : `编辑项目「${project.name}」`,
+          keywords: isChores(project) ? "改名 图标" : "改名 图标 文件夹",
+          icon: SquarePen,
+          run: () => askProject(project),
+        },
       );
       if (project.folderPath && project.folderExists) {
         out.push({ id: "open-folder", label: "打开项目文件夹", icon: FolderOpen, run: () => openProjectFolder(project.id) });
@@ -453,10 +459,15 @@ function RowBody({
           <Lit text={p.name} marks={row.hit.marks} className={cn(faded && "text-muted-foreground")} />
           <Aside>
             {p.orgId !== orgId && <span className="truncate">{orgName.get(p.orgId)}</span>}
-            <span className={cn("signal-chip inline-flex h-5 shrink-0 items-center gap-1 rounded-full px-1.5 font-medium", stage.chip)}>
-              <stage.icon className="size-3" />
-              {stage.label}
-            </span>
+            {/* The chores have no stage. */}
+            {isChores(p) ? (
+              <span className="shrink-0">杂务</span>
+            ) : (
+              <span className={cn("signal-chip inline-flex h-5 shrink-0 items-center gap-1 rounded-full px-1.5 font-medium", stage.chip)}>
+                <stage.icon className="size-3" />
+                {stage.label}
+              </span>
+            )}
           </Aside>
         </>
       );

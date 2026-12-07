@@ -42,17 +42,23 @@ export function compareNames(a: string, b: string): number {
   return han || collator.compare(a, b);
 }
 
+/** The chores (杂务) of an organization: its one place for what belongs to no project, with no stage and no folder. */
+export const isChores = (p: Pick<Project, "kind">) => p.kind === "chores";
+
 const stageRank = new Map<ProjectStage, number>(STAGES.map((s, i) => [s.value, i]));
 const finished = (p: Project) => Number(p.stage === "finished");
 const rank = (p: Project) => stageRank.get(p.stage) ?? 0;
 
 /**
- * The projects in the order picked, the finished ones always last. They
- * come in the user's own order (sort_order), which custom keeps.
+ * The projects in the order picked, the chores always first and the
+ * finished ones always last. They come in the user's own order
+ * (sort_order), which custom keeps.
  */
 export function orderProjects(projects: Project[], sort: ProjectSort): Project[] {
   const list = [...projects];
   list.sort((a, b) => {
+    const first = Number(isChores(b)) - Number(isChores(a));
+    if (first) return first;
     const last = finished(a) - finished(b);
     if (last || sort === "custom") return last;
     return (sort === "stage" && rank(a) - rank(b)) || compareNames(a.name, b.name) || a.id - b.id;

@@ -74,6 +74,10 @@ func (a *app) smokeTest(main, capture *mygo.Window) {
 		await mygo.call("Atlas.SetItemStatus", item.id, "doing");
 		await mygo.call("Atlas.SetItemNote", item.id, "## 备注\n- [ ] 任务");
 		const overview = await mygo.call("Atlas.Overview", project.id);
+		// A new database opens its chores (杂务): open the project the checks work in.
+		const row = () => [...document.querySelectorAll("aside button")].find((b) => b.textContent.trim().startsWith(name));
+		for (let i = 0; i < 100 && !row(); i++) await new Promise((r) => setTimeout(r, 100));
+		row()?.click();
 		const seen = async (text) => {
 			for (let i = 0; i < 100; i++) {
 				if (document.body.innerText.includes(text)) return true;

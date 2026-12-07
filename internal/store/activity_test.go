@@ -29,7 +29,8 @@ func TestProjectActivity(t *testing.T) {
 	back = must(s.SetItemStatus(back.ID, StatusTodo))
 
 	got := must(s.ProjectActivity(PersonalOrg, since))
-	if len(got) != 2 || got[0].ProjectID != a.ID || got[1].ProjectID != b.ID {
+	// The chores of the organization come last.
+	if len(got) != 3 || got[0].ProjectID != a.ID || got[1].ProjectID != b.ID || got[2].ProjectID != chores(t, s, PersonalOrg).ID {
 		t.Fatalf("activity = %+v", got)
 	}
 	if !slices.Equal(got[0].Done, []int64{one.DoneAt, two.DoneAt}) {
@@ -49,7 +50,7 @@ func TestProjectActivity(t *testing.T) {
 	}
 
 	theirs := must(s.ProjectActivity(work.ID, 0))
-	if len(theirs) != 1 || theirs[0].ProjectID != other.ID || len(theirs[0].Done) != 1 {
+	if len(theirs) != 2 || theirs[0].ProjectID != other.ID || len(theirs[0].Done) != 1 || theirs[1].ProjectID != chores(t, s, work.ID).ID {
 		t.Fatalf("other organization = %+v", theirs)
 	}
 	if _, err := s.ProjectActivity(9999, 0); !errors.Is(err, ErrNotFound) {

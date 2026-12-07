@@ -11,14 +11,15 @@ type ProjectActivity struct {
 }
 
 // ProjectActivity returns the activity of each project of organization
-// orgID, in the user's order, counting the items done since since.
+// orgID, in the user's order, then of its chores, counting the items done
+// since since.
 func (s *Store) ProjectActivity(orgID, since int64) ([]ProjectActivity, error) {
 	if _, err := s.Org(orgID); err != nil {
 		return nil, err
 	}
 	rows, err := s.db.Query(`SELECT p.id, MAX(p.updated_at, COALESCE(MAX(i.updated_at), 0))
 		FROM projects p LEFT JOIN items i ON i.project_id = p.id
-		WHERE p.org_id = ? GROUP BY p.id ORDER BY p.sort_order, p.id`, orgID)
+		WHERE p.org_id = ? GROUP BY p.id ORDER BY p.kind = 'chores', p.sort_order, p.id`, orgID)
 	if err != nil {
 		return nil, err
 	}

@@ -7,7 +7,7 @@ import (
 )
 
 // boardChecks are the checks of smokeBoard, each true when it passed.
-var boardChecks = []string{"listsDoing", "todoTab", "pausedStage", "opensItem"}
+var boardChecks = []string{"listsDoing", "choresNotCounted", "todoTab", "pausedStage", "opensItem"}
 
 // smokeBoard checks the items of 全部项目: an item doing in another project
 // shows there, under its project; 待办 lists the items to do instead; a
@@ -38,6 +38,10 @@ func (a *app) smokeBoard(main *mygo.Window) (map[string]any, error) {
 		sideRow("全部项目").click();
 		out.listsDoing = await until(() =>
 			tab("进行中")?.getAttribute("aria-pressed") === "true" && listed("冒烟总览项目") && listed("总览进行中") && !listed("总览待办"));
+		// The header counts the projects, not the chores (杂务).
+		const projects = (await mygo.call("Atlas.Projects")).filter((p) => p.orgId === other.orgId && p.kind === "project").length;
+		const headerCount = () => [...document.querySelectorAll("h2")].find((h) => h.textContent === "全部项目")?.parentElement.querySelector(".meta-mono")?.textContent;
+		out.choresNotCounted = await until(() => headerCount() === String(projects));
 		tab("待办").click();
 		out.todoTab = await until(() => listed("总览待办") && !listed("总览进行中"));
 		await mygo.call("Atlas.SetProjectStage", other.id, "paused");
