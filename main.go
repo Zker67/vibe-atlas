@@ -11,6 +11,10 @@ import (
 )
 
 func main() {
+	// `vibe-atlas mcp`: an AI app connecting to the running app.
+	if len(os.Args) > 1 && os.Args[1] == "mcp" {
+		os.Exit(runBridge())
+	}
 	a := &app{smokeReport: os.Getenv("VIBE_ATLAS_SMOKE_REPORT"), sweeper: newSweeper()}
 	a.atlas = &Atlas{app: a}
 	mygo.Bind(a.atlas)
@@ -29,7 +33,11 @@ func main() {
 			return // the running instance shows itself
 		}
 	}
-	mygo.App.OnSecondInstance(func([]string, string) { a.showMain() })
+	mygo.App.OnSecondInstance(func(args []string, _ string) {
+		if !startedInBackground(args) { // the MCP bridge leaves the app in the tray
+			a.showMain()
+		}
+	})
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { a.setQuitting() })
 	mygo.App.OnWindowAllClosed(func() {}) // keep running in the tray
 	mygo.App.WhenReady(a.start)

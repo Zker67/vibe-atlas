@@ -115,20 +115,25 @@ type Project struct {
 	UpdatedAt int64 `json:"updatedAt"`
 	// Counts are the project's items in each status.
 	Counts Counts `json:"counts"`
+	// AIChange is the change an AI app made through MCP when it is the
+	// project's last one, or nil.
+	AIChange *AIChange `json:"aiChange,omitempty"`
 }
 
 const projectColumns = `p.id, p.name, p.description, p.folder_path, p.icon, p.detected_icon, p.org_id, p.kind, p.stage, p.stage_at, p.sort_order, p.created_at, p.updated_at,
-	COALESCE(SUM(i.status = 'todo'), 0), COALESCE(SUM(i.status = 'doing'), 0), COALESCE(SUM(i.status = 'scheduled'), 0), COALESCE(SUM(i.status = 'done'), 0)`
+	COALESCE(SUM(i.status = 'todo'), 0), COALESCE(SUM(i.status = 'doing'), 0), COALESCE(SUM(i.status = 'scheduled'), 0), COALESCE(SUM(i.status = 'done'), 0), ` + projectAIChange
 
 type scanner interface{ Scan(dest ...any) error }
 
 func scanProject(row scanner) (Project, error) {
 	var p Project
+	var change sql.NullString
 	err := row.Scan(&p.ID, &p.Name, &p.Description, &p.FolderPath, &p.Icon, &p.DetectedIcon, &p.OrgID, &p.Kind, &p.Stage, &p.StageAt, &p.SortOrder, &p.CreatedAt, &p.UpdatedAt,
-		&p.Counts.Todo, &p.Counts.Doing, &p.Counts.Scheduled, &p.Counts.Done)
+		&p.Counts.Todo, &p.Counts.Doing, &p.Counts.Scheduled, &p.Counts.Done, &change)
 	if err != nil {
 		return p, err
 	}
+	p.AIChange = decodeAIChange(change)
 	p.FolderExists = folderExists(p.FolderPath)
 	return p, nil
 }

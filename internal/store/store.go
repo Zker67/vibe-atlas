@@ -138,7 +138,7 @@ func (s *Store) millis() int64 { return s.now().UnixMilli() }
 
 // schemaVersion is the structure this code reads and writes, kept in the
 // database's user_version.
-const schemaVersion = 12
+const schemaVersion = 13
 
 // migrations[v] brings a database from version v to v+1.
 var migrations = []string{
@@ -391,6 +391,27 @@ CREATE INDEX items_by_done_with ON items (done_with);
 CREATE INDEX items_by_scheduled ON items (scheduled_at) WHERE status = 'scheduled';
 ALTER TABLE trash ADD COLUMN scheduled_at INTEGER;
 ALTER TABLE trash ADD COLUMN reminded_at INTEGER;`,
+
+	// 12: what AI apps changed through MCP (ai_changes.go). No foreign
+	// keys: a change outlives what it changed.
+	`CREATE TABLE ai_changes (
+	id         INTEGER PRIMARY KEY,
+	at         INTEGER NOT NULL,
+	source     TEXT    NOT NULL CHECK (source IN ('mcp')),
+	client     TEXT    NOT NULL DEFAULT '',
+	action     TEXT    NOT NULL,
+	target     TEXT    NOT NULL CHECK (target IN ('item', 'project', 'module', 'dep')),
+	target_id  INTEGER NOT NULL,
+	project_id INTEGER NOT NULL,
+	before     TEXT    NOT NULL DEFAULT '',
+	after      TEXT    NOT NULL DEFAULT '',
+	session    TEXT    NOT NULL DEFAULT '',
+	prev_at    INTEGER NOT NULL DEFAULT 0,
+	undone_at  INTEGER
+);
+CREATE INDEX ai_changes_by_target ON ai_changes (target, target_id, at);
+CREATE INDEX ai_changes_by_at ON ai_changes (at);
+CREATE INDEX ai_changes_by_session ON ai_changes (session, id);`,
 }
 
 // rebuilds are the migrations that build anew a table others refer to.

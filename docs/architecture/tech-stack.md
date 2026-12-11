@@ -21,6 +21,8 @@
 | 窗口顶栏 | MyGo 隐藏标题栏（`TitleBarStyle: TitleBarHidden`，高 40） | 页面自己画顶栏，系统窗口按钮、贴靠布局、顶边缩放和阴影都保留；macOS 上自动是红绿灯 | 已实现，待用户验收 |
 | 字体 | Geist Variable（英文、数字）+ Noto Sans SC Variable（中文，`@fontsource-variable/noto-sans-sc`，OFL） | 微软雅黑只有常规和粗体两档，500 显示不出来、600 直接变粗体，中英文字重对不齐；两款都是可变字体，400 / 500 / 600 在各平台都是真实字重。按 unicode-range 分片，只加载用到的字。代价是程序大约增加 4.3 MB；系统 emoji 字体排在 Noto 前面，emoji 仍是彩色 | 已实现，待用户验收；冒烟测试就绪耗时和不加字体时在同一波动范围内（约 0.6–1.0 秒） |
 
+MCP：官方 Go SDK `github.com/modelcontextprotocol/go-sdk` v1.9.1（2026-12-11 引入，用于「AI 接入」）。选它是因为它是 MCP 官方维护的 Go 实现，支持 Streamable HTTP（自带 DNS rebinding 防护和请求体上限）、stdio、服务端说明、资源、工具注解和工具列表变化通知，并按 Go 类型生成工具的 JSON Schema。验证：GUI 子系统（`-H windowsgui`）的 exe 被管道启动时 stdio 收发正常（2026-12-11 实测），打包后的冒烟测试用 `Vibe Atlas.exe mcp` 完成了真实的转接。它带进的间接依赖有 `google/jsonschema-go`、`segmentio/encoding`、`yosida95/uritemplate`、`golang.org/x/oauth2` 等。
+
 ## 开发环境要求
 
 Go 1.27 以上、Bun；Windows 10 需要 WebView2 Runtime，Windows 11 自带。具体命令见 [operations.md](../operations.md)。

@@ -2,12 +2,14 @@ import { useDeferredValue, useEffect, useMemo, useState, type ReactNode } from "
 import { Command as CommandPrimitive } from "cmdk";
 import {
   BookOpen,
+  Bot,
   Boxes,
   Building2,
   ChartPie,
   Database,
   FolderOpen,
   FolderPlus,
+  History,
   LayoutGrid,
   ListPlus,
   ListTodo,
@@ -44,7 +46,18 @@ import {
   switchOrg,
   useAtlas,
 } from "@/state/atlas";
-import { askModule, askOrg, askProject, closePalette, openHelp, openSettings, showSettingsTab, useDialogs, type SettingsTab } from "@/state/dialogs";
+import {
+  askModule,
+  askOrg,
+  askProject,
+  closePalette,
+  openAiChanges,
+  openHelp,
+  openSettings,
+  showSettingsTab,
+  useDialogs,
+  type SettingsTab,
+} from "@/state/dialogs";
 import { toggleSidebar, useSidebar } from "@/state/sidebar";
 import { checkForUpdates } from "@/state/updates";
 import { OrgIcon, ProjectIcon } from "./entity-icon";
@@ -70,6 +83,7 @@ const SETTINGS_TABS: { tab: SettingsTab; label: string; icon: LucideIcon }[] = [
   { tab: "general", label: "常规", icon: SlidersHorizontal },
   { tab: "appearance", label: "外观", icon: Palette },
   { tab: "items", label: "改进点", icon: ListTodo },
+  { tab: "ai", label: "AI 接入", icon: Bot },
   { tab: "data", label: "数据", icon: Database },
   { tab: "updates", label: "更新", icon: RefreshCw },
 ];
@@ -101,6 +115,7 @@ function useCommands(): Command[] {
     out.push(
       { id: "projects", label: "全部项目", keywords: "看板 阶段", icon: LayoutGrid, run: () => setView("projects") },
       { id: "trash", label: "回收站", keywords: "删除 恢复", icon: Trash2, run: () => setView("trash") },
+      { id: "ai-changes", label: "AI 改动记录", keywords: "MCP 撤回 Claude Codex", icon: History, run: () => openAiChanges() },
       { id: "new-project", label: "新建项目", icon: FolderPlus, run: () => askProject() },
     );
     if (project) {

@@ -74,17 +74,22 @@ type Item struct {
 	// ScheduledAt, in Unix milliseconds, or 0 while not yet reminded.
 	RemindedAt int64 `json:"remindedAt"`
 	UpdatedAt  int64 `json:"updatedAt"`
+	// AIChange is the change an AI app made through MCP when it is the
+	// item's last one, or nil.
+	AIChange *AIChange `json:"aiChange,omitempty"`
 }
 
 const itemColumns = `id, project_id, COALESCE(parent_id, 0), COALESCE(module_id, 0), type, status, title, note, deeplink,
 	sort_order, created_at, COALESCE(started_at, 0), COALESCE(done_at, 0), COALESCE(done_with, 0),
-	COALESCE(scheduled_at, 0), COALESCE(reminded_at, 0), updated_at`
+	COALESCE(scheduled_at, 0), COALESCE(reminded_at, 0), updated_at, ` + itemAIChange
 
 func scanItem(row scanner) (Item, error) {
 	var it Item
+	var change sql.NullString
 	err := row.Scan(&it.ID, &it.ProjectID, &it.ParentID, &it.ModuleID, &it.Type, &it.Status, &it.Title, &it.Note, &it.Deeplink,
 		&it.SortOrder, &it.CreatedAt, &it.StartedAt, &it.DoneAt, &it.DoneWith,
-		&it.ScheduledAt, &it.RemindedAt, &it.UpdatedAt)
+		&it.ScheduledAt, &it.RemindedAt, &it.UpdatedAt, &change)
+	it.AIChange = decodeAIChange(change)
 	return it, err
 }
 
@@ -205,15 +210,38 @@ func checkParent(tx *sql.Tx, projectID, parentID int64) error {
 // CreateItem adds an item to do, at the end of the project's list or of
 // its parent's children.
 func (s *Store) CreateItem(in NewItem) (Item, error) {
-	title, err := cleanLine(in.Title, "标题", maxTitle)
+	in, err := checkNewItem(in)
 	if err != nil {
 		return Item{}, err
 	}
+	var it Item
+	err = s.inTx(func(tx *sql.Tx) error {
+		if _, err := projectIn(tx, in.ProjectID); err != nil {
+			return err
+		}
+		id, err := s.insertItem(tx, in)
+		if err != nil {
+			return err
+		}
+		it, err = itemIn(tx, id)
+		return err
+	})
+	return it, err
+}
+
+// checkNewItem checks a new item and returns it cleaned: its title trimmed,
+// its type, status and link as they are kept.
+func checkNewItem(in NewItem) (NewItem, error) {
+	title, err := cleanLine(in.Title, "标题", maxTitle)
+	if err != nil {
+		return in, err
+	}
+	in.Title = title
 	if in.Type == "" {
 		in.Type = TypeImprove
 	}
 	if !in.Type.valid() {
-		return Item{}, userErr("未知的类型：%s", in.Type)
+		return in, userErr("未知的类型：%s", in.Type)
 	}
 	if in.Status == "" {
 		if in.ScheduledAt > 0 {
@@ -223,60 +251,56 @@ func (s *Store) CreateItem(in NewItem) (Item, error) {
 		}
 	}
 	if !in.Status.valid() {
-		return Item{}, userErr("未知的状态：%s", in.Status)
+		return in, userErr("未知的状态：%s", in.Status)
 	}
 	if in.Status == StatusScheduled && in.ScheduledAt <= 0 {
-		return Item{}, userErr("请先设置定时时间")
+		return in, userErr("请先设置定时时间")
 	}
 	if in.Status != StatusScheduled {
 		in.ScheduledAt = 0
 	}
 	if err := checkText(in.Note, "备注"); err != nil {
-		return Item{}, err
+		return in, err
 	}
 	link, err := NormalizeDeeplink(in.Deeplink)
 	if err != nil {
-		return Item{}, err
+		return in, err
 	}
-	var it Item
-	err = s.inTx(func(tx *sql.Tx) error {
-		if _, err := projectIn(tx, in.ProjectID); err != nil {
-			return err
-		}
-		if err := checkModule(tx, in.ProjectID, in.ModuleID); err != nil {
-			return err
-		}
-		if err := checkParent(tx, in.ProjectID, in.ParentID); err != nil {
-			return err
-		}
-		order, err := nextItemOrder(tx, in.ProjectID)
-		if err != nil {
-			return err
-		}
-		now := s.millis()
-		id, err := newItemID(tx)
-		if err != nil {
-			return err
-		}
-		var started, done int64
-		switch in.Status {
-		case StatusDoing:
-			started = now
-		case StatusDone:
-			done = now
-		}
-		_, err = tx.Exec(`INSERT INTO items (id, project_id, parent_id, module_id, type, status, title, note, deeplink, sort_order, created_at, started_at, done_at, scheduled_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, in.ProjectID, nullable(in.ParentID), nullable(in.ModuleID), in.Type, in.Status, title, in.Note, link, order, now, nullable(started), nullable(done), nullable(in.ScheduledAt), now)
-		if err != nil {
-			return err
-		}
-		if err := syncAutoTitles(tx, in.ParentID); err != nil {
-			return err
-		}
-		it, err = itemIn(tx, id)
-		return err
-	})
-	return it, err
+	in.Deeplink = link
+	return in, nil
+}
+
+// insertItem adds the item in, checked by checkNewItem, to its project,
+// which exists, and returns its id.
+func (s *Store) insertItem(tx *sql.Tx, in NewItem) (int64, error) {
+	if err := checkModule(tx, in.ProjectID, in.ModuleID); err != nil {
+		return 0, err
+	}
+	if err := checkParent(tx, in.ProjectID, in.ParentID); err != nil {
+		return 0, err
+	}
+	order, err := nextItemOrder(tx, in.ProjectID)
+	if err != nil {
+		return 0, err
+	}
+	now := s.millis()
+	id, err := newItemID(tx)
+	if err != nil {
+		return 0, err
+	}
+	var started, done int64
+	switch in.Status {
+	case StatusDoing:
+		started = now
+	case StatusDone:
+		done = now
+	}
+	_, err = tx.Exec(`INSERT INTO items (id, project_id, parent_id, module_id, type, status, title, note, deeplink, sort_order, created_at, started_at, done_at, scheduled_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, in.ProjectID, nullable(in.ParentID), nullable(in.ModuleID), in.Type, in.Status, in.Title, in.Note, in.Deeplink, order, now, nullable(started), nullable(done), nullable(in.ScheduledAt), now)
+	if err != nil {
+		return 0, err
+	}
+	return id, syncAutoTitles(tx, in.ParentID)
 }
 
 // updateItem runs fn on the item with id in a transaction and returns the

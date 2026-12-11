@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { AiChangesDialog } from "@/components/app/ai-changes";
 import { ConfirmDialog } from "@/components/app/dialogs";
 import { ModuleDialog, OrgDialog, ProjectDialog } from "@/components/app/project-dialog";
 import { HelpDialog } from "@/components/app/help-dialog";
@@ -137,6 +138,7 @@ export function MainApp() {
       <ConfirmDialog />
       <ImmersiveNote />
       <SettingsDialog />
+      <AiChangesDialog />
       <HelpDialog />
       <PageMenu />
       {palette && (

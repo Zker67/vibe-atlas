@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { Boxes, ChevronRight, CircleCheck, Clock, FileText, Flag, History, Inbox, Layers, Play, Timer, TrendingUp } from "lucide-react";
 import type { Counts, Item, ItemStatus, Overview as OverviewData, Project, StageStep } from "@/mygo";
 import { cn } from "@/lib/utils";
@@ -25,7 +25,9 @@ import {
 } from "@/state/atlas";
 import { ModuleIcon } from "./entity-icon";
 import { STATUS_CHIP } from "./item-detail";
-import { TypeChip, TypeIcon } from "./item-marks";
+import { AiChangeMark, TypeChip, TypeIcon } from "./item-marks";
+import { openAiChanges } from "@/state/dialogs";
+import { useEditingReport } from "@/state/editing";
 import { ScheduledChip } from "./schedule-popover";
 
 const HISTORY_PAGE = 100;
@@ -90,13 +92,31 @@ export function Card({
 }
 
 function Description({ project }: { project: Project }) {
+  const saving = useRef<Promise<unknown>>(Promise.resolve());
   const { schedule, flush } = useDebouncedSave((text) => {
-    if (useAtlas.getState().projects.some((p) => p.id === project.id)) void setProjectDescription(project.id, text);
+    if (useAtlas.getState().projects.some((p) => p.id === project.id)) saving.current = setProjectDescription(project.id, text);
+  });
+  // While the user writes here, AI apps may not change the description.
+  const editing = useEditingReport("description", project.id, () => {
+    flush();
+    return saving.current;
   });
 
   return (
-    <Card icon={<FileText />} title={isChores(project) ? "说明" : "项目说明"}>
-      <div className="px-2 pb-2">
+    <Card
+      icon={<FileText />}
+      title={isChores(project) ? "说明" : "项目说明"}
+      aside={
+        project.aiChange && (
+          <AiChangeMark
+            change={project.aiChange}
+            label
+            onOpen={() => openAiChanges({ target: "project", targetId: project.id, title: project.name })}
+          />
+        )
+      }
+    >
+      <div className="px-2 pb-2" {...editing}>
         <MarkdownEditor
           className="min-h-20 rounded-md border border-transparent px-2 py-1 transition-[background-color,border-color,box-shadow] duration-200 hover:bg-muted/50 focus-within:border-ring focus-within:bg-transparent focus-within:ring-3 focus-within:ring-ring/30"
           value={project.description}

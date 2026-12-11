@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -72,6 +73,7 @@ type app struct {
 
 	sweeper *sweeper   // cleans the files no text refers to (storage.go)
 	sched   *scheduler // checks scheduled items and raises desktop notifications (scheduler.go)
+	mcp     mcpHost    // the MCP server for AI apps (mcp_host.go)
 }
 
 func (a *app) setQuitting() {
@@ -200,13 +202,16 @@ func (a *app) start() {
 	}
 	boss, _, _ := db.Setting(keyBossKey) // not set out of the box
 	a.registerShortcuts(shortcut, boss)
+	// Off the way of the windows; the smoke test uses it too.
+	go a.startMCP(db)
 
 	if a.smokeReport != "" {
 		go a.smokeTest(main, capture)
 		return
 	}
-	// Started at login, the app waits in the tray, its windows loaded.
-	if !mygo.App.WasOpenedAtLogin() {
+	// Started at login, or by an AI app through the MCP bridge, the app
+	// waits in the tray, its windows loaded.
+	if !mygo.App.WasOpenedAtLogin() && !startedInBackground(os.Args) {
 		main.OnReadyToShow(main.Show)
 	}
 	a.makeTray()

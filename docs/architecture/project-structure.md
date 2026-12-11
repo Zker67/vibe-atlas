@@ -73,6 +73,8 @@
 | `icons_files.go` | 图标相关文件的目录内安全读取、大小和目录项数量限制 |
 | `updates.go` | 检查更新：后台检查、下载签名的更新包并替换、`updateChanged` 事件；测试用的本地更新源（`VIBE_ATLAS_UPDATE_DIR`） |
 | `smoke_updates.go` | 冒烟测试里检查更新：右下角提示、签名不对的包被拒绝、程序文件夹不变；`VIBE_ATLAS_SMOKE_UPDATE=install` 时做一次真实安装 |
+| `mcp_host.go` | AI 接入：启动和停止 MCP 服务（按设置的档位），`mcpBackend`（给 MCP 工具用的 `Atlas`），「正在编辑」的记录（`SetEditing`），设置页的 `MCPStatus`、`SetMCPTier`、`MCPSetup`、`RegenerateMCPToken`，改动记录的 `AIChanges`、`UndoAIChange`、`UndoAISession`，`vibe-atlas mcp` 转接的入口 `runBridge` |
+| `smoke_mcp.go` | 冒烟测试里检查 AI 接入：打开权限、用打包出的程序做 stdio 转接、读上下文、记一条并在队列里看到 AI 标记、改状态、正在编辑时被拒、`wrap_up` 提示词、改动记录和撤回、关闭后端口不再监听 |
 | `claude_session.go`、`console_*.go` | 打开 `claude-session:` 链接：运行 `claude --desktop --resume <ID>`，Windows 上不弹控制台 |
 | `smoke_sessions.go` | 冒烟测试里检查选择会话：默认不使用、设成 Claude Code 后能列出、选中填入链接、显示会话名 |
 | `smoke.go` | 打包后冒烟测试（只在设置了 `VIBE_ATLAS_SMOKE_REPORT` 时运行） |
@@ -89,6 +91,7 @@
 | `smoke_trash.go` | 冒烟测试里驱动回收站：`Delete` 进回收站、撤销、`Shift` 彻底删除先确认、回收站视图里恢复 |
 | `smoke_flow.go` | 冒烟测试里驱动前置和流程图：详情里添加前置、队列的等待标记、流程图加载、子改进点在上级卡片里、工具栏、拉线、删线、撤回、拉线到子改进点、拖动、右键菜单、双击新建、总览「可以开始」 |
 | `internal/store/` | 数据层：SQLite 读写、迁移、规则校验、链接格式、总览汇总，以及集成测试。见 [README](../../internal/store/README.md) |
+| `internal/mcp/` | MCP 服务：工具、提示词、三层说明（`guide/`）、权限档位、本机 HTTP 端点和 `mcp.json`、stdio 转接。见 [README](../../internal/mcp/README.md) |
 | `internal/sessions/` | 只读本机的 Claude Code、Codex、codeg 会话，会话链接的格式。见 [README](../../internal/sessions/README.md) |
 | `resources/` | 程序图标和托盘图标 |
 
@@ -100,8 +103,8 @@
 | `src/main-app.tsx` | 主窗口：布局、主窗口快捷键 |
 | `src/capture-app.tsx` | 快速记录小窗 |
 | `src/mygo.ts` | MyGo 生成的 TypeScript 客户端，不要手改 |
-| `src/state/` | Zustand 状态：数据加载与修改、对话框、会话链接对应的会话名、检查更新、侧栏是否收起 |
-| `src/components/app/` | 业务组件：顶栏和组织切换（`org-switcher.tsx`）、侧栏、项目头部、队列、详情（含前置 / 后续）、总览、设置、对话框、项目 / 模块 / 组织弹窗和图标选择、选择会话、agent 图标、新版本提示、文字和图片的右键菜单 |
+| `src/state/` | Zustand 状态：数据加载与修改、对话框、会话链接对应的会话名、检查更新、侧栏是否收起；`editing.ts` 在编辑器获得焦点时告诉 Go 用户正在编辑（AI 接入用） |
+| `src/components/app/` | 业务组件：顶栏和组织切换（`org-switcher.tsx`）、侧栏、项目头部、队列、详情（含前置 / 后续）、总览、设置、对话框、项目 / 模块 / 组织弹窗和图标选择、选择会话、agent 图标、新版本提示、文字和图片的右键菜单、设置的「AI 接入」页（`settings-ai.tsx`）、「AI 改过」标记（`item-marks.tsx`）和 AI 改动记录弹窗（`ai-changes.tsx`） |
 | `src/components/flow/` | 流程图：自建画布（视口、卡片、连线、手势、右键菜单、操作说明、撤回），按需加载 |
 | `src/components/wallpaper/` | 主窗口背后的背景图片，显示图片时才加载 |
 | `src/components/editor/` | Markdown 即时预览编辑器（CodeMirror 6）：划词格式工具栏、图片卡片和大图预览、网络图片的占位卡片、文件附件卡片、表格的渲染和编辑辅助 |

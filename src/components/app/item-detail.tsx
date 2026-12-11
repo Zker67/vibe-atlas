@@ -3,6 +3,7 @@ import {
   AlarmClock,
   AppWindow,
   ArrowLeftToLine,
+  Bot,
   ArrowRightFromLine,
   ArrowRightLeft,
   BellRing,
@@ -67,7 +68,7 @@ import {
   useLinkSource,
   useOrgProjects,
 } from "@/state/atlas";
-import { askSchedule } from "@/state/dialogs";
+import { askSchedule, openAiChanges } from "@/state/dialogs";
 import { openImmersive, useImmersive } from "@/state/immersive";
 import { rememberSession, sessionLabel, useSessionLook } from "@/state/sessions";
 import { AgentIcon } from "./agent-icon";
@@ -75,7 +76,8 @@ import { DeleteButton } from "./delete-button";
 import { DepField } from "./dep-field";
 import { ModuleIcon } from "./entity-icon";
 import { IconButton } from "./icon-button";
-import { TypeChip } from "./item-marks";
+import { aiChangeText, TypeChip } from "./item-marks";
+import { useEditingReport } from "@/state/editing";
 import { confirmDeleteItem } from "./queue";
 import { SchedulePopover, SnoozeMenu } from "./schedule-popover";
 import { SelectionDetail } from "./selection-detail";
@@ -350,6 +352,21 @@ function Timeline({ item }: { item: Item }) {
         </li>
       ))}
       {scheduled ? <ScheduleStep item={item} now={now} /> : schedulable && <AddScheduleStep item={item} />}
+      {item.aiChange && (
+        <li className="relative flex h-7 items-center gap-2 px-1.5">
+          <Bot className="size-3.5 shrink-0 text-muted-foreground" />
+          <span className="min-w-0 truncate text-muted-foreground" title={fullTime(item.aiChange.at)}>
+            {aiChangeText(item.aiChange, now)}
+          </span>
+          <button
+            type="button"
+            className="ml-auto shrink-0 rounded-sm px-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
+            onClick={() => openAiChanges({ target: "item", targetId: item.id, title: item.title })}
+          >
+            查看
+          </button>
+        </li>
+      )}
     </ol>
   );
 }
@@ -772,6 +789,11 @@ function NoteField({ item }: { item: Item }) {
     // The item may be gone meanwhile, deleted or moved to another project.
     if (useAtlas.getState().items.some((i) => i.id === item.id)) saving.current = setItemNote(item.id, note);
   });
+  // While the user writes here, AI apps may not change the notes.
+  const editing = useEditingReport("note", item.id, () => {
+    flush();
+    return saving.current;
+  });
   // Bumped as the dialog closes: the editor starts over with the notes written there.
   const round = useImmersive((s) => s.round);
   // The dialog starts from the notes saved: what still waits is saved first.
@@ -782,7 +804,7 @@ function NoteField({ item }: { item: Item }) {
   };
 
   return (
-    <section aria-label="备注" className="mb-3 flex min-h-40 flex-1 flex-col gap-1">
+    <section aria-label="备注" className="mb-3 flex min-h-40 flex-1 flex-col gap-1" {...editing}>
       <h3 className="flex h-6 items-center gap-1.5 text-xs font-medium text-muted-foreground">
         <NotebookPen className="size-3.5" />
         备注

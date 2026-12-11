@@ -4,6 +4,60 @@ import { bind, event } from "mygo-runtime";
 
 // ---- Types ----
 
+/**
+ * AIChange is a change an AI app made through MCP, as an item or project
+ * shows it: who made it, with which tool, and when.
+ */
+export interface AIChange {
+  /** Client is the name the AI app gave itself, such as claude-code. */
+  client: string;
+  /** Action is the MCP tool it used, such as set_item_status. */
+  action: string;
+  /** At is when, in Unix milliseconds. */
+  at: number;
+}
+
+/** AIChangeEntry is a change an AI app made, as 改动记录 lists it. */
+export interface AIChangeEntry {
+  id: number;
+  at: number;
+  client: string;
+  /** Session groups the changes of one connection; "" when unknown. */
+  session: string;
+  action: string;
+  target: string;
+  targetId: number;
+  projectId: number;
+  /** ProjectName is the project's name now, "" when it is gone. */
+  projectName: string;
+  orgId: number;
+  /**
+   * Title is the item's title (for a prerequisite, the later item's) or
+   * the module's name now; as recorded when it is gone.
+   */
+  title: string;
+  /**
+   * Gone is set when what it changed is no longer there: deleted, or in
+   * the trash.
+   */
+  gone: boolean;
+  /** UndoneAt is when it was undone, or 0. */
+  undoneAt: number;
+  /** Text says what it did, such as 把「切枪卡顿」标为完成; the caller writes it. */
+  text: string;
+}
+
+/** AIChangeFilter picks the changes AIChanges lists; zero values pick all. */
+export interface AIChangeFilter {
+  projectId: number;
+  session: string;
+  /** Target and TargetID pick the changes of one item or project. */
+  target: string;
+  targetId: number;
+  /** Limit is how many at most, the last first; 0 for 500. */
+  limit: number;
+}
+
 /** AttachMode is how files pasted or dropped in a note are taken. */
 export type AttachMode = "copy" | "link";
 
@@ -95,6 +149,14 @@ export interface CleanResult {
    * capture could not be read.
    */
   skipped: boolean;
+}
+
+/** Client is an AI app connected to the server. */
+export interface Client {
+  /** Name is the name the app gave itself, such as claude-code. */
+  name: string;
+  /** Since is when it connected, in Unix milliseconds. */
+  since: number;
 }
 
 /**
@@ -264,6 +326,11 @@ export interface Item {
    */
   remindedAt: number;
   updatedAt: number;
+  /**
+   * AIChange is the change an AI app made through MCP when it is the
+   * item's last one, or nil.
+   */
+  aiChange?: AIChange;
 }
 
 /**
@@ -285,6 +352,29 @@ export interface LookDefaults {
   windowOpacity: number;
   /** MinWindowOpacity is the lowest opacity the window takes, in %. */
   minWindowOpacity: number;
+}
+
+/** MCPStatus is how the MCP server is doing, for 设置 → AI 接入. */
+export interface MCPStatus {
+  tier: Tier;
+  /** Port is the port served on, or 0 while not serving. */
+  port: number;
+  /** Clients are the AI apps connected now. */
+  clients: Client[];
+  /** Problem says why it does not serve, or "". */
+  problem: string;
+  /**
+   * Program is the path of the app's program, which AI apps start with
+   * the argument mcp.
+   */
+  program: string;
+  /**
+   * Dev is set in development builds: their data is apart from the
+   * installed app's.
+   */
+  dev: boolean;
+  /** RecentChanges counts the changes AI apps made in the last 24 hours. */
+  recentChanges: number;
 }
 
 /**
@@ -447,6 +537,11 @@ export interface Project {
   updatedAt: number;
   /** Counts are the project's items in each status. */
   counts: Counts;
+  /**
+   * AIChange is the change an AI app made through MCP when it is the
+   * project's last one, or nil.
+   */
+  aiChange?: AIChange;
 }
 
 /** ProjectActivity is how much a project has moved lately, for 全部项目. */
@@ -616,6 +711,11 @@ export interface Settings {
    * the user switches.
    */
   currentOrgId: number;
+  /**
+   * MCPTier is how far AI apps may go through MCP: off (out of the
+   * box), read, edit or full.
+   */
+  mcpTier: Tier;
 }
 
 /** Source identifies a local session store; the picker selects one source. */
@@ -654,6 +754,9 @@ export interface StorageUsage {
 /** Theme is the appearance the user chose. */
 export type Theme = "system" | "light" | "dark";
 
+/** Tier is how far the user lets AI apps go, set in 设置 → AI 接入. */
+export type Tier = "off" | "read" | "edit" | "full";
+
 /** TrashEntry is an item in the trash, as it was when it was deleted. */
 export interface TrashEntry {
   /** ID is the entry's, which RestoreTrash and PurgeTrash take. */
@@ -677,6 +780,27 @@ export interface TrashEntry {
 export interface TypeStats {
   type: ItemType;
   counts: Counts;
+}
+
+/** UndoIssue is why a change was not undone. */
+export interface UndoIssue {
+  changeId: number;
+  reason: string;
+}
+
+/** UndoResult is what UndoAIChanges did. */
+export interface UndoResult {
+  undone: number[];
+  /**
+   * Conflicts are the changes whose target changed again after them.
+   * Without force none of the changes is undone when there are any.
+   */
+  conflicts: UndoIssue[];
+  /**
+   * Skipped are the changes that cannot be undone, such as those whose
+   * item is gone; the others are undone all the same.
+   */
+  skipped: UndoIssue[];
 }
 
 /** UpdateCheck is when the app checks for a newer version by itself. */
@@ -737,6 +861,12 @@ export interface WallpaperLook {
  * are.
  */
 export const Atlas = {
+  /**
+   * AIChanges lists the changes AI apps made through MCP, the last first,
+   * for 改动记录: all of them, those of a project, of a connection
+   * (session), or of one item or project (target and targetId).
+   */
+  aiChanges: bind<[AIChangeFilter], AIChangeEntry[]>("Atlas.AIChanges", (filter: AIChangeFilter) => [filter]),
   /**
    * AddDep makes the item toID wait for the item fromID, of the same project.
    * It fails when they are one item, one sits under the other, or it would
@@ -934,6 +1064,14 @@ export const Atlas = {
    */
   listSessions: bind<[string, boolean], Session[]>("Atlas.ListSessions", (folder: string, all: boolean) => [folder, all]),
   /**
+   * MCPSetup writes how to connect an AI app: the command for Claude Code
+   * or Codex, the JSON most other apps take, or, for http, the endpoint with
+   * its token.
+   */
+  mcpSetup: bind<[string], string>("Atlas.MCPSetup", (client: string) => [client]),
+  /** MCPStatus tells how the MCP server is doing. */
+  mcpStatus: bind<[], MCPStatus>("Atlas.MCPStatus", () => []),
+  /**
    * MergeItems puts the item id and the item targetID under a new parent in
    * the target's place, and returns the parent. Its title is the first 6
    * characters of the target's and how many children it has.
@@ -1033,6 +1171,11 @@ export const Atlas = {
    * whose 粘贴 hands it to the field as a paste would.
    */
   readClipboard: bind<[], ClipboardContent>("Atlas.ReadClipboard", () => []),
+  /**
+   * RegenerateMCPToken makes a new token for the HTTP endpoint: what used
+   * the old one must be set up again. The stdio bridge reads it by itself.
+   */
+  regenerateMCPToken: bind<[], void>("Atlas.RegenerateMCPToken", () => []),
   /** RemoveDep makes the item toID no longer wait for the item fromID. */
   removeDep: bind<[number, number], void>("Atlas.RemoveDep", (fromID: number, toID: number) => [fromID, toID]),
   /** RenameModule renames a module. */
@@ -1112,6 +1255,14 @@ export const Atlas = {
    */
   setCurrentProject: bind<[number], void>("Atlas.SetCurrentProject", (id: number) => [id]),
   /**
+   * SetEditing tells the app the user writes in a text, or no longer does:
+   * the notes of item id (kind "note") or the description of project id
+   * (kind "description"). AI apps may not change it meanwhile. The page says
+   * so again as it saves; after ten minutes without word it counts as no
+   * longer.
+   */
+  setEditing: bind<[string, number, boolean], void>("Atlas.SetEditing", (kind: string, id: number, on: boolean) => [kind, id, on]),
+  /**
    * SetGlass changes the frosted glass of the main window's frame and panel.
    * Values out of range are brought into it.
    */
@@ -1144,6 +1295,11 @@ export const Atlas = {
    * fails, none changes.
    */
   setItemsType: bind<[number[], ItemType], Item[]>("Atlas.SetItemsType", (ids: number[], itemType: ItemType) => [ids, itemType]),
+  /**
+   * SetMCPTier sets how far AI apps may go: off (out of the box), read,
+   * edit or full. Off, the app serves no MCP.
+   */
+  setMCPTier: bind<[Tier], Settings>("Atlas.SetMCPTier", (tier: Tier) => [tier]),
   /**
    * SetModuleIcon sets the icon the user chose for a module, "" for the
    * default.
@@ -1252,6 +1408,18 @@ export const Atlas = {
    * which RestoreBatch takes to undo it.
    */
   trashItems: bind<[number[]], number>("Atlas.TrashItems", (ids: number[]) => [ids]),
+  /**
+   * UndoAIChange undoes a change an AI app made: puts back what it changed,
+   * moves the items it made to the trash, brings back those it moved there.
+   * When what it changed was changed again since, nothing is undone and the
+   * conflicts are returned, unless force.
+   */
+  undoAIChange: bind<[number, boolean], UndoResult>("Atlas.UndoAIChange", (id: number, force: boolean) => [id, force]),
+  /**
+   * UndoAISession undoes the changes an AI app made in one connection
+   * (session) not undone yet, the last first, all at once, as UndoAIChange.
+   */
+  undoAISession: bind<[string, boolean], UndoResult>("Atlas.UndoAISession", (session: string, force: boolean) => [session, force]),
   /**
    * UnmergeItems takes back the last merge, the one that made parentID: the
    * two items go back where they were and the parent is deleted. It refuses

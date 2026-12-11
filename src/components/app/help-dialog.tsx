@@ -2,6 +2,9 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   AppWindow,
   ArrowLeftToLine,
+  Bot,
+  Eye,
+  ShieldCheck,
   ChevronRight,
   Combine,
   Copy,
@@ -60,6 +63,7 @@ const SECTIONS: { id: string; label: string; icon: LucideIcon }[] = [
   { id: "flow", label: "前置与流程图", icon: Workflow },
   { id: "markdown", label: "Markdown 备注", icon: FileText },
   { id: "overview", label: "项目总览", icon: LayoutDashboard },
+  { id: "ai", label: "AI 接入", icon: Bot },
   { id: "keys", label: "快捷键", icon: Keyboard },
 ];
 
@@ -165,6 +169,7 @@ function HelpBody() {
           <FlowSection />
           <MarkdownSection />
           <OverviewSection />
+          <AiSection />
           <KeysSection />
         </article>
       </Scroller>
@@ -654,6 +659,59 @@ const KEY_GROUPS: { icon: LucideIcon; title: string; hint?: string; rows: KeyRow
     ],
   },
 ];
+
+function AiSection() {
+  return (
+    <Section id="ai" lead="在 设置 → AI 接入 选好权限后，Claude Code、Codex 等 AI 编程软件可以通过 MCP 读取和修改 Vibe Atlas。默认关闭。">
+      <div className="grid grid-cols-3 gap-2.5">
+        <Feature icon={Eye} title="只读">
+          看所有组织的项目、改进点、备注和总览，知道哪些正在进行。
+        </Feature>
+        <Feature icon={PenLine} title="可改内容">
+          还能记改进点、改标题和备注、整理模块和前置、补充项目说明。
+        </Feature>
+        <Feature icon={ShieldCheck} title="完全">
+          还能改状态、阶段和名称，把改进点移进回收站。
+        </Feature>
+      </div>
+      <Sub>AI 连上后会先读到</Sub>
+      <Points>
+        <li>Vibe Atlas 的设计初衷：随手记下想法，一条条交给 AI，进度由你自己掌控。</li>
+        <li>概念和规则：组织、项目、模块、改进点，状态和阶段的区别，子改进点和前置的区别。</li>
+        <li>规矩：没有你的明确要求，不改状态、不打勾完成；新想法记成新的改进点；备注只追加；改完告诉你改了什么。</li>
+      </Points>
+      <Sub>你始终看得见、改得回</Sub>
+      <Actions
+        rows={[
+          ["AI 改过的", <span key="m" className="flex items-center gap-1.5"><AiMark /> 队列、详情和项目说明旁会标出来，悬停看是哪个 AI、什么时候改的；你再改一次，标记就消失。</span>],
+          ["正在编辑时", "你正在写的备注和项目说明，AI 改不了。"],
+          ["删除", "AI 只能移进回收站，可以恢复。"],
+          ["改动记录", "设置 → AI 接入 →「改动记录」按会话列出 AI 的每次改动，可以逐条撤回，也可以撤回一整次会话；之后又被改过的会先问你。"],
+          ["连接状态", "设置 → AI 接入 里能看到连着哪些 AI、近 24 小时改了几次。"],
+        ]}
+      />
+      <Sub>在 AI 软件里</Sub>
+      <Actions
+        rows={[
+          ["开始下一条", "斜杠命令 /vibe-atlas:start_next：AI 列出可以开始的改进点让你挑，选定后标为进行中，整理成提示词开工。"],
+          ["收尾", "斜杠命令 /vibe-atlas:wrap_up：AI 汇总这次对话改了什么，问你哪些标完成，把遗留问题记成改进点。"],
+          ["链接对话", "让 AI 把当前对话链接到改进点，以后在 Vibe Atlas 里点它回到这次对话。"],
+          ["截图", "AI 可以把本机的截图放进备注。"],
+        ]}
+      />
+      <Tip>推荐用设置里给出的命令接入：AI 软件会启动 Vibe Atlas 程序本身来转接，Vibe Atlas 没开时会在托盘里静默启动。在绑定了文件夹的项目目录里工作时，AI 能自动认出是哪个项目。</Tip>
+    </Section>
+  );
+}
+
+/** How the help shows the mark of an AI change. */
+function AiMark() {
+  return (
+    <span className="inline-flex shrink-0 items-center text-muted-foreground">
+      <Bot className="size-3.5" />
+    </span>
+  );
+}
 
 function KeysSection() {
   return (

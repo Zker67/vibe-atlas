@@ -14,6 +14,7 @@ import (
 
 	"github.com/egoist/mygo"
 
+	"github.com/Zker67/vibe-atlas/internal/mcp"
 	"github.com/Zker67/vibe-atlas/internal/sessions"
 	"github.com/Zker67/vibe-atlas/internal/store"
 )
@@ -34,6 +35,11 @@ type Atlas struct {
 	// undoes; nil when there is none.
 	mergeMu   sync.Mutex
 	lastMerge *store.Unmerge
+
+	// editing is when the user last said they write in a text, by
+	// editingKey; AI apps may not change it meanwhile (mcp_host.go).
+	editMu  sync.Mutex
+	editing map[string]time.Time
 }
 
 // Changed is broadcast to every window after projects, modules or items
@@ -161,6 +167,9 @@ type Settings struct {
 	// CurrentOrgID is the organization open in the main window: 个人 until
 	// the user switches.
 	CurrentOrgID int64 `json:"currentOrgId"`
+	// MCPTier is how far AI apps may go through MCP: off (out of the
+	// box), read, edit or full.
+	MCPTier mcp.Tier `json:"mcpTier"`
 }
 
 // Keys of the settings table.
@@ -1235,6 +1244,7 @@ func (a *Atlas) Settings() (Settings, error) {
 	}
 	s.CurrentProjectID = a.settingID(db, keyCurrentProject)
 	s.CurrentOrgID = a.currentOrg(db)
+	s.MCPTier = mcpTier(db)
 	return s, nil
 }
 

@@ -31,6 +31,7 @@ import { closeImmersive, FONT_SIZES, type LineWidth, setImmersivePrefs, useImmer
 import { IconButton } from "./icon-button";
 import { StatusPicker, TypeSelect } from "./item-detail";
 import { visibleItems } from "./queue";
+import { useEditingReport } from "@/state/editing";
 
 // The notes of the selected item in a dialog of their own, to write at
 // length: a status bar with the counts and whether they are saved, an
@@ -125,6 +126,11 @@ function ImmersiveBody({ item }: { item: Item }) {
       setSave(saved ? { state: "saved", at: Date.now() } : (s) => ({ ...s, state: "error" })),
     );
     session.saving = saving;
+  });
+  // While the user writes here, AI apps may not change the notes.
+  const editing = useEditingReport("note", item.id, () => {
+    flush();
+    return session.saving;
   });
   useEffect(() => {
     session.flush = flush;
@@ -223,6 +229,7 @@ function ImmersiveBody({ item }: { item: Item }) {
           <div
             className="immersive-editor mx-auto"
             style={{ maxWidth: WIDTHS[prefs.width].max, ["--immersive-font" as string]: `${prefs.fontSize}px` }}
+            {...editing}
           >
             <MarkdownEditor
               value={item.note}

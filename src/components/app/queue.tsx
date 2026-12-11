@@ -124,7 +124,7 @@ import { rememberSession, sessionLabel, useSessionLook } from "@/state/sessions"
 import { AgentIcon } from "./agent-icon";
 import { SessionPicker } from "./session-picker";
 import { IconButton } from "./icon-button";
-import { StatusButton, TypeChip, TypeIcon } from "./item-marks";
+import { AiChangeMark, StatusButton, TypeChip, TypeIcon } from "./item-marks";
 import { ScheduledChip, SnoozeMenu } from "./schedule-popover";
 
 const DONE_PAGE = 50;
@@ -1332,6 +1332,7 @@ const ItemRow = memo(function ItemRow({
             )}
             {item.note.trim() && <FileText aria-label="有备注" className="size-3.5 shrink-0 text-muted-foreground" />}
             {link && <LinkMark item={item} link={link} from={linkFrom} />}
+            {item.aiChange && <AiChangeMark change={item.aiChange} />}
             <RowTime item={item} />
             {!isDone && <RowActions item={item} shown={selected && !many} />}
           </div>

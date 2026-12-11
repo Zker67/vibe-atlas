@@ -292,6 +292,13 @@ func (a *app) smokeTest(main, capture *mygo.Window) {
 		return
 	}
 
+	bridged, err := a.smokeMCP(main)
+	report["mcp"] = bridged
+	if err != nil {
+		finish(err, "AI access through MCP")
+		return
+	}
+
 	updated, err := a.smokeUpdates(main)
 	report["updates"] = updated
 	if err != nil {

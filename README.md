@@ -44,6 +44,7 @@
 | **沉浸式编辑** | 备注展开成大窗口：左边大纲、标题折叠、专注模式、打字机滚动、字数统计。见 [immersive-note.tsx](src/components/app/immersive-note.tsx) |
 | **项目总览** | 从改进点即时汇总：总进度、各模块进度、类型分布、前置都完成可以开始的、进行中列表、按天的完成记录。见 [overview.tsx](src/components/app/overview.tsx) |
 | **搜索** | 顶栏正中的搜索或 `Ctrl+K`：一处搜所有组织的项目、改进点（标题和备注）、组织和常用功能，支持拼音和首字母，`Enter` 直接打开或执行。见 [command-palette.tsx](src/components/app/command-palette.tsx) |
+| **AI 接入（MCP）** | 设置里打开后，Claude Code、Codex 等 AI 编程软件能读你的项目、知道正在做什么，按你给的权限（只读 / 可改内容 / 完全）记改进点、改备注和状态；AI 连上先读到软件的设计理念和规矩，它改过的地方会标出来，每次改动都能在「改动记录」里逐条或整次会话撤回；你正在写的备注它改不了，删除只进回收站。在 Claude Code 里还能用 `/vibe-atlas:start_next` 挑下一条、`/vibe-atlas:wrap_up` 收尾。见 [internal/mcp](internal/mcp/README.md) |
 | **回收站** | 删除不弹确认，`Ctrl+Z` 撤销；回收站按天分组，默认保留 30 天。见 [trash.tsx](src/components/app/trash.tsx) |
 | **常驻托盘** | 关窗口只是隐藏，老板键一键藏起所有窗口；暗色和亮色主题，可选背景图片和毛玻璃。见 [app.go](app.go)、[look-settings.tsx](src/components/app/look-settings.tsx) |
 
@@ -134,6 +135,7 @@ bun test tests
 | 窗口整体透明度 | 100%（最低 40%） | 设置 → 外观 |
 | 子改进点沿用上级的链接 | 打开 | 设置 → 改进点 |
 | 会话来源 | 不使用（可选 Claude Code / Codex / codeg） | 设置 → 改进点 |
+| AI 接入（MCP） | 关闭（可选只读 / 可改内容 / 完全） | 设置 → AI 接入 |
 | 回收站保留天数 | 30 天 | 设置 → 数据 |
 | 自动检查更新 | 启动时检查（可选不自动检查、定时检查：每小时 / 每 6 小时 / 每天） | 设置 → 更新 |
 
@@ -179,6 +181,7 @@ vibe-atlas/
 ├─ claude_session.go         # 读取本机 AI 会话
 ├─ smoke*.go                 # 打包后冒烟测试
 ├─ internal/store/           # 数据层（SQLite）和集成测试
+├─ internal/mcp/             # AI 接入：MCP 工具、给 AI 的说明、本机端点和 stdio 转接
 ├─ src/
 │  ├─ main-app.tsx           # 主窗口
 │  ├─ capture-app.tsx        # 快速记录小窗

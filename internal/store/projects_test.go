@@ -426,6 +426,11 @@ func TestOpenUpgradesVersion9(t *testing.T) {
 	delete(after, "items_by_scheduled")
 	delete(before, "trash")
 	delete(after, "trash")
+	// Migration 12 adds the table of AI changes (TestOpenUpgradesVersion12).
+	delete(after, "ai_changes")
+	delete(after, "ai_changes_by_at")
+	delete(after, "ai_changes_by_target")
+	delete(after, "ai_changes_by_session")
 	if !maps.Equal(before, after) {
 		t.Fatalf("shape before %v, after %v", before, after)
 	}

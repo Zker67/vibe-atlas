@@ -186,11 +186,11 @@ func TestMigration11FromV11PreservesDataAndFKs(t *testing.T) {
 	}
 	db.Close()
 
-	// Opening with Store upgrades to v12 cleanly.
+	// Opening with Store upgrades to the current version cleanly.
 	s := must(Open(path))
 	defer s.Close()
-	if v := must(s.Version()); v != 12 {
-		t.Fatalf("version = %d, want 12", v)
+	if v := must(s.Version()); v != schemaVersion {
+		t.Fatalf("version = %d, want %d", v, schemaVersion)
 	}
 	items := must(s.Items(10))
 	if len(items) != 2 {

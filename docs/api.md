@@ -2,7 +2,7 @@
 
 > 本文件维护项目的接口、数据结构和跨模块合同。
 
-本项目没有对外 API（不做 agent 集成，也不开本地服务）。程序自己发起的对外请求只有检查和下载更新：读 `Zker67/vibe-atlas` 的 GitHub Releases 里公开的清单和更新包；此外只在用户操作时下载图片（`saveImageFrom`：粘贴网页内容里的图片、网络图片的「保存到本地」；网络图片点「加载」时由页面直接请求）。唯一的内部接口是：前端通过 MyGo 生成的 TypeScript 客户端 [`src/mygo.ts`](../src/mygo.ts) 调用 Go 端绑定的 `Atlas` 服务（[`atlas.go`](../atlas.go)）。
+对外只有一个给 AI 编程软件用的 MCP 接口（默认关闭，只监听本机，见下面「MCP」一节）。程序自己发起的对外请求只有检查和下载更新：读 `Zker67/vibe-atlas` 的 GitHub Releases 里公开的清单和更新包；此外只在用户操作时下载图片（`saveImageFrom`：粘贴网页内容里的图片、网络图片的「保存到本地」；网络图片点「加载」时由页面直接请求）。唯一的内部接口是：前端通过 MyGo 生成的 TypeScript 客户端 [`src/mygo.ts`](../src/mygo.ts) 调用 Go 端绑定的 `Atlas` 服务（[`atlas.go`](../atlas.go)）。
 
 - `src/mygo.ts` 由 `bun run generate` 生成，不要手改；Go 端方法、类型、事件和注释改了以后重新生成。
 - Go 端报错时，错误信息是写给用户看的中文，前端原样显示。
@@ -33,6 +33,8 @@
 | 设置 | `settings`、`setShortcut`、`setBossKey`、`pauseShortcut`、`setTheme`、`setShareLinks`、`setTrashDays`、`setCurrentProject`、`setCurrentOrg`、`openDataFolder` | 新快捷键注册失败时保留原来的；快速记录和老板键不能相同；`setBossKey("")` 清除老板键；`pauseShortcut` 在录制新快捷键时临时释放两个全局快捷键；`setTrashDays` 只收 `0`（一直保留）、`7`、`30`、`90`，改短时立刻清理超期的条目 |
 | 背景与透明度 | `chooseWallpaper`、`clearWallpaper`、`setWallpaperLook`、`setGlass`、`setWindowOpacity`、`previewWindowOpacity` | `chooseWallpaper` 打开系统的选择文件窗口，取消时返回原设置；图片只收 PNG、JPG、WebP、GIF、BMP，最大 20 MB，并按内容校验类型。数值超出范围时由 Go 限制到范围内。`previewWindowOpacity` 只改窗口，不保存 |
 | 检查更新 | `updateState`、`checkForUpdates`、`installUpdate`、`setUpdateCheck` | 在 [`updates.go`](../updates.go)。`checkForUpdates` 是用户手动检查：不能自动更新的版本报「不能自动更新」，检查失败报「检查更新失败：<原因>」（网络问题和 5xx 先自动重试，共 3 次）。`setUpdateCheck(check, hours)`：`check` 为 `off` / `launch` / `interval`，`hours` 只收 `1`、`6`、`24`（不论哪种方式都保存），立刻生效。`installUpdate` 立刻返回，在后台下载、校验签名、替换，经 `updateChanged` 报告进度，装好后自动重启；还没找到新版本时报错 |
+| AI 改动记录 | `aiChanges`、`undoAIChange`、`undoAISession` | 在 [`mcp_host.go`](../mcp_host.go)。`aiChanges(filter)`：`AIChangeFilter` 的 `projectId`、`session`、`target` + `targetId`（某一条或某个项目），都为零值时列全部，最后的在前，`limit` 为 `0` 时最多 500 条；返回 `AIChangeEntry[]`，`text` 是写好的一句话。`undoAIChange(id, force)` 撤回一条，`undoAISession(session, force)` 撤回一次连接里还没撤回的全部（最后一处先撤），都在一个事务里；返回 `UndoResult`。不带 `force` 时，只要有冲突（AI 改过之后对象又被改过）就什么都不做、返回冲突；带 `force` 时照样撤回。撤回后发 `changed` |
+| AI 接入 | `setMCPTier`、`mcpStatus`、`mcpSetup`、`regenerateMCPToken`、`setEditing` | 在 [`mcp_host.go`](../mcp_host.go)。`setMCPTier(tier)` 收 `off` / `read` / `edit` / `full`，`off` 时停止服务，其他档位开启服务（第一次开启时生成 token）并按档位增删工具，发 `settingsChanged`，返回 `Settings`。`mcpStatus()` 返回 `MCPStatus`，设置页打开时每 3 秒问一次。`mcpSetup(client)` 返回接入方式的文字：`claude-code` 是 `claude mcp add --scope user --transport stdio vibe-atlas -- "<程序路径>" mcp`，`codex` 是 `codex mcp add vibe-atlas -- "<程序路径>" mcp`，`json` 是 `mcpServers` 配置，`http` 是地址和带 token 的请求头（以及 Claude Code 的 HTTP 接入命令）。`regenerateMCPToken()` 换 token，服务用新 token 重开。`setEditing(kind, id, on)`：`kind` 为 `note`（改进点的备注）或 `description`（项目说明），编辑器获得焦点时 `on` 为真、之后每分钟再报一次，失焦且保存完、或编辑器关闭时为假；10 分钟没再报算结束；这期间 MCP 改这段文字返回 `user_editing` |
 | 快速记录 | `captureItem`、`openCapture`、`hideCapture`、`showMain` | `captureItem` 同 `createItem`，并记住这次的项目；小窗会一起传可选的 `note`、`deeplink`、`status`。`openCapture(projectId, moduleId, status)` 是队列分组的 `+`：呼出小窗并预设项目、模块（`0` 为未分类）和状态（`""` 当作 `todo`，其他未知状态报错），项目不存在时报错 |
 
 ## 事件
@@ -54,7 +56,11 @@
 | `Org` | `id`、`name`、`icon`（`""` 是默认图标）、`personal`（是不是「个人」）、`createdAt` |
 | `Module` | `id`、`projectId`、`name`、`icon`（`""` 是默认图标）、`sortOrder`、`counts` |
 | 图标的取值 | `""`（默认）、`lucide:<名称>`（内置图标，名称同 lucide-react）、`emoji:<emoji>`（最多 12 个码位）、`image:<文件名>`（数据目录 `images/` 里的图片，图标可以是 `.svg`，备注里的图片不收 SVG）。Go 端 `internal/store/icons.go` 校验，前端 `src/lib/icons.ts` 解析；不认识的内置图标名显示成默认图标 |
-| `Item` | `id`、`projectId`、`parentId`（`0` 是顶层）、`moduleId`（`0` 是未分类）、`type`（`improve` / `bug` / `feature`）、`status`（`todo` / `doing` / `done`）、`title`、`note`、`deeplink`、`sortOrder`、`createdAt`、`startedAt`、`doneAt`、`updatedAt` |
+| `Item` | `id`、`projectId`、`parentId`（`0` 是顶层）、`moduleId`（`0` 是未分类）、`type`（`improve` / `bug` / `feature`）、`status`（`todo` / `doing` / `scheduled` / `done`）、`title`、`note`、`deeplink`、`sortOrder`、`createdAt`、`startedAt`、`doneAt`、`scheduledAt`、`remindedAt`、`updatedAt`、`aiChange`（最后一次改动是 AI 通过 MCP 做的时候才有，`AIChange`） |
+| `AIChange` | `client`（AI 软件报的名字，如 `claude-code`）、`action`（用的工具，如 `set_item_status`）、`at`。`Project` 也有同样的 `aiChange`；撤回过的改动不算 |
+| `AIChangeEntry` | `id`、`at`、`client`、`session`（一次连接，同一次的改动分成一组）、`action`、`target`、`targetId`、`projectId`、`projectName`（项目删了是 `""`）、`orgId`、`title`（改进点标题 / 模块名 / 项目名，对象不在了用记录里的）、`gone`（对象已不在：删除或在回收站）、`undoneAt`（撤回时间，没撤回是 `0`）、`text`（如「把『切枪卡顿』标为完成」） |
+| `UndoResult` | `undone`（撤回了的记录 id）、`conflicts`（`UndoIssue`：`changeId`、`reason`，之后又被改过的）、`skipped`（撤回不了的及原因，如改进点已经不在、模块里已经有改进点、已经撤回过） |
+| `MCPStatus` | `tier`、`port`（没在服务时为 `0`）、`clients`（`Client`：`name`、`since`）、`problem`（开不起来的原因）、`program`（程序路径）、`dev`（开发版）、`recentChanges`（近 24 小时 AI 改动的次数） |
 | `Session` | `agent`（图标用：`claude`、`codex`、`gemini`，或 codeg 里其他 agent 的名字）、`id`、`title`、`cwd`、`updatedAt`、`link`（`codeg://session/<id>`、`codex://threads/<id>` 或 `claude-session:<id>`） |
 | `Overview` | `totals`、`modules`（每个模块的数量，最后是未分类）、`types`、`doing`、`done`、`ready`（设了前置、前置都已完成的待办，按待办的顺序）、`stages`（阶段历程，`StageStep` 列表，最早的在前） |
 | `StageStep` | `stage`、`at`（到这个阶段的时间） |
@@ -63,7 +69,7 @@
 | `Dep` | `fromId`（前置，先做的那条）、`toId`（等它的那条）、`createdAt` |
 | `CanvasSpot` | `itemId`、`x`、`y`：方块左上角在流程图上的坐标（像素） |
 | `TrashEntry` | `id`（条目的 id）、`batch`（同一次删除的条目相同）、`deletedAt`、`item`（删除时的 `Item`，`parentId` 是当时的上级）、`lifted`（当时上移的子改进点条数） |
-| `Settings` | `shortcut`、`defaultShortcut`、`shortcutError`、`bossKey`（老板键，默认 `""` 即不设置）、`bossKeyError`、`theme`、`wallpaper`、`glass`、`windowOpacity`（40–100，默认 100）、`shareLinks`（子改进点沿用上级的链接，默认 `true`）、`sessionSource`（会话来源，`""` / `claude` / `codex` / `codeg`，默认 `""`）、`trashDays`（回收站保留天数，`0` 是一直保留，默认 `30`）、`attachMode`（粘贴和拖入的文件，`copy` 另存到软件 / `link` 原地引用，默认 `copy`）、`updateCheck`（自动检查更新，`off` / `launch` / `interval`，默认 `launch`）、`updateInterval`（定时检查的间隔小时数，`1` / `6` / `24`，默认 `24`）、`lookDefaults`、`dataDir`、`currentProjectId`、`currentOrgId`（主窗口的当前组织，没设过或已删除时是「个人」） |
+| `Settings` | `shortcut`、`defaultShortcut`、`shortcutError`、`bossKey`（老板键，默认 `""` 即不设置）、`bossKeyError`、`theme`、`wallpaper`、`glass`、`windowOpacity`（40–100，默认 100）、`shareLinks`（子改进点沿用上级的链接，默认 `true`）、`sessionSource`（会话来源，`""` / `claude` / `codex` / `codeg`，默认 `""`）、`trashDays`（回收站保留天数，`0` 是一直保留，默认 `30`）、`attachMode`（粘贴和拖入的文件，`copy` 另存到软件 / `link` 原地引用，默认 `copy`）、`updateCheck`（自动检查更新，`off` / `launch` / `interval`，默认 `launch`）、`updateInterval`（定时检查的间隔小时数，`1` / `6` / `24`，默认 `24`）、`lookDefaults`、`dataDir`、`currentProjectId`、`currentOrgId`（主窗口的当前组织，没设过或已删除时是「个人」）、`mcpTier`（AI 接入的权限，`off` / `read` / `edit` / `full`，默认 `off`） |
 | `StorageUsage` | `total`；`parts`（`StoragePart`：`kind` 为 `database` / `images` / `files` / `wallpapers` / `other`，`bytes`，`count` 是图片张数或附件文件个数）；`reclaim`（`Reclaim`：没人引用的 `count`、`bytes`，下一轮会删的 `readyCount`、`readyBytes`，还在保护期里的最早什么时候能删 `nextAt`，没有时为 `0`）；`databaseFree`（空页数 × 页大小）；`graceMinutes`（保护期，60）；`lastClean` |
 | `CleanResult` | `at`（本次运行还没清理过时为 `0`）、`deleted`、`freed`（字节）、`manual`（用户点的）、`skipped`（读不到草稿，没有删除） |
 | `Attached` | `items`（`AttachedItem`）、`problems`（没能添加的文件和原因，写给用户看的） |
@@ -76,6 +82,25 @@
 | `LookDefaults` | `wallpaperLook`、`glass`、`windowOpacity`、`minWindowOpacity`：设置里「恢复默认」用的值 |
 
 状态切换时的时间规则：变成进行中记录 `startedAt` 并清空 `doneAt`；变成完成记录 `doneAt`；退回待办两者都清空。`reopenItem` 把完成的改进点送回完成前的状态：`startedAt` 不为 0（在进行中时完成）就回到进行中并保留 `startedAt`，否则回到待办；只清空 `doneAt`，不是完成的不变。
+
+## MCP
+
+给 Claude Code、Codex 这类 AI 编程软件用的接口，代码在 [`internal/mcp`](../internal/mcp/README.md)，接进程序在 [`mcp_host.go`](../mcp_host.go)。默认关闭；设置 → AI 接入 选了权限后，程序在窗口就绪后于后台开启服务。
+
+| 项 | 合同 |
+|---|---|
+| 传输 | 桌面程序提供 Streamable HTTP：`http://127.0.0.1:<端口>/mcp`，默认端口 `47767`，被占用时随机；必须带 `Authorization: Bearer <token>`，`Host` 不是本机地址时 403，浏览器的跨站请求被拒，请求体最大 1 MB。推荐的接入方式是 stdio 转接：AI 软件运行 `<程序> mcp`，转接读数据目录的 `mcp.json` 找到端口和 token，程序没运行时用 `--background` 在托盘里静默启动它（不弹主窗口），最多等 15 秒；AI 接入没打开或连不上时，转接提供一个替代服务，`instructions` 和 `get_context` 说明原因 |
+| `mcp.json` | 数据目录里，`{ pid, enabled, port, token, version }`；关闭时只有 `pid`、`enabled: false`、`version`；程序退出时删除 |
+| 说明 | 连接时的 `instructions`（设计初衷、结构、状态和阶段的区别、7 条规矩）；资源 `atlas://guide/philosophy`、`concepts`、`rules`、`workflow`、`tools`；工具 `get_guide(topic)` 返回同样的内容 |
+| 档位 | `read`：7 个读工具；`edit`：再加 `create_items`（只能建成待办）、`update_item`、`update_project`（只改说明）、`create_module`、`link_items`、`move_items`；`full`：再加 `set_item_status`、`trash_items`，`create_items` 能带状态，`update_project` 能改阶段和名称。档位不允许的工具不出现在工具列表里，档位变化时发 `tools/list_changed` |
+| 读工具 | `get_context(cwd?)`：当前组织、按工作目录匹配到的项目（文件夹相同或在里面，取最深的）、主窗口打开的项目、所有组织的进行中、已到点的定时、当前档位和能用的工具。`list_projects(org?, stage?, includeFinished?)`。`get_project(project, org?)`：说明、阶段历程、模块、类型分布、进行中、可以开始、定时、最近完成 10 条。`list_items(project, status?, type?, module?, cursor?)`：按队列的顺序（每条后面紧跟子改进点，带 `depth`），不带备注，每页 200 条。`get_item(id)`：备注（图片和另存的附件换成本机路径，超过 2 万字截断）、上级、子改进点、前置、后续。`search(query, org?, limit?)`：先标题后备注。`get_guide(topic?)` |
+| 写工具 | `create_items(project, items[])`：最多 50 条，一个事务；`parentInBatch` 指向本批前面的一条，`module` 按 id 或名称、`createModule` 时没有就新建；每条也收 `linkSession`、`images`（同下）。`update_item(id, title?, type?, module?, deeplink?, linkSession?, note?, images?, noteMode?, expectedUpdatedAt?)`：`linkSession` 把当前对话的链接写进链接（和 `deeplink` 二选一，拿不到时报错）；`images` 是本机图片的完整路径，最多 10 张，按粘贴图片的规则存进 `images/`，以 `![](image:<名字>)` 接在这次的备注后面（整段替换时不收）；备注默认追加（空一行），`replace` 必须带 `expectedUpdatedAt`；带了版本号时先比较。`set_item_status(ids[], status, scheduledAt?)`：`todo` / `doing` / `done` / `scheduled` / `reopen`，逐条执行，返回成功的和失败的。`update_project(project, description?, descriptionMode?, expectedUpdatedAt?, stage?, name?)`。`create_module(project, name)`：已有同名的直接返回。`link_items(before, after, remove?)`。`move_items(ids[], project? \| anchor + place)`。`trash_items(ids[])`：进回收站，返回批次号 |
+| 项目参数 | `project` 收 id、名称（不分英文大小写）、项目文件夹里的路径，或「杂务」/ `chores`（配合 `org`） |
+| 返回 | `structuredContent` 带输出 schema，同时有一段 JSON 文本；时间是本地 ISO 8601，`updatedAt` 是毫秒，作版本号用 |
+| 错误 | 规则错误原样返回 `store` 的中文信息；三种固定错误码写在错误文字开头并附 JSON：`permission_denied`（附当前和需要的档位）、`user_editing`（用户正在编辑这条备注或项目说明）、`version_conflict`（附当前内容和 `updatedAt`） |
+| 留痕 | 每次写都记一条 `ai_changes`（客户端名称、连接、工具、改前改后的字段、改之前的 `updated_at`）；改内容和状态的，`at` 等于对象改完后的 `updated_at`，界面据此标出「AI 改过」；移动和前置不改 `updated_at`，只记下来，不出标记。保留 90 天。记录在业务改动之后单独写入，不在同一个事务里（见 [store 的说明](../internal/store/README.md)） |
+| 提示词 | `start_next(project?)`：项目取参数，没有就按转接带来的工作目录匹配，再没有用主窗口打开的项目；列出进行中和可以开始的（待办、前置都完成，最多 30 条），说明流程（等用户选、标为进行中、整理成提示词、链接对话）。`wrap_up`：列出这次连接的改动（`Describe` 写的句子）和所有进行中，说明收尾流程。档位不是 `off` 时提供，文字按档位写（不能改状态时让用户自己改），档位变化时发 `prompts/list_changed` |
+| 转接带的信息 | 转接在每个请求上加 `X-Vibe-Atlas-Cwd`（工作目录，URL 转义）和 `X-Vibe-Atlas-Agent-Session`（AI 软件的对话链接：读环境变量 `CLAUDE_CODE_SESSION_ID`，Claude Code 给它启动的 MCP 服务都设了；也认 `CODEX_THREAD_ID`，Codex 目前不传）。`linkSession` 先用这个链接；没有时，Claude Code / Codex 按工作目录找 30 分钟内改过的最新对话；都没有就报错 |
 
 ## 数据库
 
@@ -91,12 +116,13 @@ SQLite 文件，表结构在 [`internal/store/store.go`](../internal/store/store
 | `trash` | 回收站：删除时的整行内容，加上 `batch`、`deleted_at`、`item_id`（恢复时用回这个 id；新改进点的 id 跳过回收站里的，所以不会被占用）、当时的上级 `parent_id` 和它的 `parent_created`（创建时间，分辨后来占用同一 id 的条目）、在同级里的位置 `place`、`lifted`（上移的子改进点）和 `carried`（它带着完成的条目），后两项是 `{"id","created"}` 的 JSON 列表；`deps` 是它的前置和后续（`{"id","created","next"}`，`next` 为真表示对方等它），`canvas_x`、`canvas_y` 是它在流程图上的位置（没存过时为空）。删除项目时一起删除；模块、上级不设外键，恢复时检查还在不在 |
 | `item_deps` | 前置：`to_id` 等 `from_id`，`(from_id, to_id)` 是主键，两条不能相同；两头外键级联删除（彻底删除改进点或删除项目时一起删掉）。同一个项目、不绕圈、不是上下级由 `internal/store/deps.go` 在建立时检查 |
 | `item_canvas` | 改进点在流程图上的位置（`x`、`y`，像素），外键级联删除；移到其他项目时清掉 |
-| `settings` | 键值对：快捷键、主题、背景图片的文件名和显示方式、毛玻璃、窗口不透明度、当前项目、当前组织、上次快速记录的项目、回收站保留天数、自动检查更新的方式和间隔 |
+| `ai_changes` | AI 通过 MCP 做的改动：`at`、`source`（目前只有 `mcp`）、`client`、`action`、`target`（`item` / `project` / `module` / `dep`）、`target_id`、`project_id`、`before`、`after`（改了的字段，JSON；移动记下原来的项目、上级、模块和前后两条）、`session`（一次连接）、`prev_at`（改之前的 `updated_at`，撤回时放回去）、`undone_at`（撤回时间）。不设外键，对象删了记录还在；按 `(target, target_id, at)`、`at`、`(session, id)` 建索引；超过 90 天的每小时清理；`before` / `after` 里的 `image:` 算作图片的引用 |
+| `settings` | 键值对：快捷键、主题、背景图片的文件名和显示方式、毛玻璃、窗口不透明度、当前项目、当前组织、上次快速记录的项目、回收站保留天数、自动检查更新的方式和间隔、AI 接入的档位（`mcpTier`）和 token（`mcpToken`） |
 
 连接参数：外键开启、WAL、`synchronous=FULL`，单连接。
 
 ## 变更规则
 
-- 结构版本记在 SQLite 的 `user_version`（当前为 11；版本 2 加了 `parent_id`、`auto_title`，版本 3 加了 `done_with`，版本 4 加了 `trash` 表，版本 5 加了项目的 `icon`、`detected_icon` 和模块的 `icon`，版本 6 加了 `item_deps`、`item_canvas` 表和回收站的 `deps`、`canvas_x`、`canvas_y`，版本 7 加了 `orgs` 表和项目的 `org_id`，原有项目都归到「个人」，版本 8 加了项目的 `stage`、`stage_at`，原有项目都是开发中、`stage_at` 取创建时间，版本 9 加了 `project_stages` 表，版本 10 让 `projects.stage` 和 `project_stages.stage` 收 `paused`，版本 11 重建 `projects` 加了 `kind`、去掉名称的 `UNIQUE` 换成两个部分唯一索引，并给每个组织建好杂务，组织里已经有叫「杂务」的项目时叫「杂务 2」）。改表结构时在 `migrations` 末尾追加一段迁移，每段迁移和版本号在同一个事务里提交，失败时数据库保持原样。SQLite 改不了 `CHECK` 等约束，要按官方流程重建表：把迁移号加进 `rebuilds`，它在固定的一条连接上关掉外键执行（开着外键删 `projects` 会级联删掉模块和改进点），提交前用 `PRAGMA foreign_key_check` 检查引用，之后重新打开外键。
+- 结构版本记在 SQLite 的 `user_version`（当前为 13；版本 2 加了 `parent_id`、`auto_title`，版本 3 加了 `done_with`，版本 4 加了 `trash` 表，版本 5 加了项目的 `icon`、`detected_icon` 和模块的 `icon`，版本 6 加了 `item_deps`、`item_canvas` 表和回收站的 `deps`、`canvas_x`、`canvas_y`，版本 7 加了 `orgs` 表和项目的 `org_id`，原有项目都归到「个人」，版本 8 加了项目的 `stage`、`stage_at`，原有项目都是开发中、`stage_at` 取创建时间，版本 9 加了 `project_stages` 表，版本 10 让 `projects.stage` 和 `project_stages.stage` 收 `paused`，版本 11 重建 `projects` 加了 `kind`、去掉名称的 `UNIQUE` 换成两个部分唯一索引，并给每个组织建好杂务，组织里已经有叫「杂务」的项目时叫「杂务 2」，版本 12 重建 `items` 让 `status` 收 `scheduled` 并加了 `scheduled_at`、`reminded_at`，版本 13 加了 `ai_changes` 表）。改表结构时在 `migrations` 末尾追加一段迁移，每段迁移和版本号在同一个事务里提交，失败时数据库保持原样。SQLite 改不了 `CHECK` 等约束，要按官方流程重建表：把迁移号加进 `rebuilds`，它在固定的一条连接上关掉外键执行（开着外键删 `projects` 会级联删掉模块和改进点），提交前用 `PRAGMA foreign_key_check` 检查引用，之后重新打开外键。
 - 数据文件的版本比程序新时拒绝打开，不覆盖。
 - 计划阶段的草案写入 `plans/`；确定后的长期合同同步到本文件。

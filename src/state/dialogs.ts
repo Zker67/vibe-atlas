@@ -31,8 +31,16 @@ export interface ScheduleRequest {
   title?: string;
 }
 
+/** What AI 改动记录 shows first: every change, or those of one item or project. */
+export interface AiChangesRequest {
+  target?: "item" | "project";
+  targetId?: number;
+  /** The item's title or project's name, to say whose changes show. */
+  title?: string;
+}
+
 /** The tabs of 设置. */
-export type SettingsTab = "general" | "appearance" | "items" | "data" | "updates";
+export type SettingsTab = "general" | "appearance" | "items" | "ai" | "data" | "updates";
 
 interface DialogsState {
   confirm: ConfirmRequest | null;
@@ -48,6 +56,8 @@ interface DialogsState {
   palette: boolean;
   /** The schedule picker dialog for items. */
   schedule: ScheduleRequest | null;
+  /** AI 改动记录. */
+  aiChanges: AiChangesRequest | null;
 }
 
 export const useDialogs = create<DialogsState>(() => ({
@@ -61,6 +71,7 @@ export const useDialogs = create<DialogsState>(() => ({
   helpAt: null,
   palette: false,
   schedule: null,
+  aiChanges: null,
 }));
 
 /** Asks to confirm something that cannot be undone. */
@@ -118,4 +129,13 @@ export function askSchedule(request: ScheduleRequest) {
 
 export function closeSchedule() {
   useDialogs.setState({ schedule: null });
+}
+
+/** Opens AI 改动记录: every change, or those of one item or project. */
+export function openAiChanges(request: AiChangesRequest = {}) {
+  useDialogs.setState({ aiChanges: request, palette: false });
+}
+
+export function closeAiChanges() {
+  useDialogs.setState({ aiChanges: null });
 }
