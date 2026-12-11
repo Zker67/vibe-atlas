@@ -478,7 +478,7 @@ export function CaptureApp() {
             name: p.name,
             icon: projectFallback(p),
             own: projectIcon(p),
-            open: p.counts.todo + p.counts.doing,
+            open: p.counts.todo + p.counts.doing + p.counts.scheduled,
             faded: stageFaded(p.stage),
           }))}
           value={projectId}
@@ -496,7 +496,7 @@ export function CaptureApp() {
           what="模块"
           choices={[
             { id: 0, name: UNSORTED, icon: Inbox },
-            ...modules.map((m) => ({ id: m.id, name: m.name, icon: Boxes, own: m.icon, open: m.counts.todo + m.counts.doing })),
+            ...modules.map((m) => ({ id: m.id, name: m.name, icon: Boxes, own: m.icon, open: m.counts.todo + m.counts.doing + m.counts.scheduled })),
           ]}
           value={moduleId}
           onPick={(id) => {

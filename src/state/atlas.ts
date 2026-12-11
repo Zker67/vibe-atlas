@@ -6,6 +6,8 @@ import {
   Atlas,
   events,
   type Dep,
+  type DueItem,
+  type FocusTarget,
   type Item,
   type ItemStatus,
   type ItemType,
@@ -100,6 +102,12 @@ interface AtlasState {
   /** For 全部项目: the items of every project of the organization activityOrg, without their notes. */
   boardItems: Item[];
   activityOrg: number;
+  /** Which status tab 全部项目 → 改进点 is showing. */
+  boardStatus: ItemStatus;
+  /** Scheduled items across all organizations whose time has arrived. */
+  dueItems: DueItem[];
+  /** Newly arrived due items waiting to be acknowledged in the in-app reminder card. */
+  dueAlerts: DueItem[];
 }
 
 const COLLAPSED_KEY = "vibe-atlas-collapsed";
@@ -108,11 +116,11 @@ const ORG_PROJECTS_KEY = "vibe-atlas-org-projects";
 const RECENT_PROJECTS_KEY = "vibe-atlas-recent-projects";
 
 function loadSectionOpen(): Record<ItemStatus, boolean> {
-  const open = { doing: true, todo: true, done: false };
+  const open: Record<ItemStatus, boolean> = { doing: true, scheduled: true, todo: true, done: false };
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(SECTIONS_KEY) ?? "{}");
     if (saved && typeof saved === "object") {
-      for (const k of ["doing", "todo", "done"] as const) {
+      for (const k of ["doing", "scheduled", "todo", "done"] as const) {
         const v = (saved as Record<string, unknown>)[k];
         if (typeof v === "boolean") open[k] = v;
       }
@@ -161,6 +169,9 @@ export const useAtlas = create<AtlasState>(() => ({
   activity: [],
   boardItems: [],
   activityOrg: 0,
+  boardStatus: "doing",
+  dueItems: [],
+  dueAlerts: [],
 }));
 
 const get = useAtlas.getState;
@@ -239,11 +250,12 @@ export function refresh(): Promise<void> {
 async function load() {
   const requested = get().projectId;
   const wantedOrg = get().orgId;
-  const [orgs, projects, trashCount, trash] = await Promise.all([
+  const [orgs, projects, trashCount, trash, dueItems] = await Promise.all([
     Atlas.orgs(),
     Atlas.projects(),
     Atlas.trashCount(),
     get().view === "trash" ? Atlas.trash() : null,
+    Atlas.dueItems(),
   ]);
   const orgId = orgs.some((o) => o.id === wantedOrg) ? wantedOrg : ((orgs.find((o) => o.personal) ?? orgs[0])?.id ?? 0);
   // The project open is one of the organization's: one moved to another gives way.
@@ -275,6 +287,8 @@ async function load() {
     orgId,
     projects,
     trashCount,
+    dueItems,
+    dueAlerts: s.dueAlerts.filter((a) => dueItems.some((d) => d.item.id === a.item.id && d.item.scheduledAt === a.item.scheduledAt)),
     ...(trash ? { trash } : {}),
     ...fresh,
     projectId,
@@ -305,6 +319,18 @@ export async function init() {
     else void refresh();
   });
   events.settingsChanged.on((settings) => set({ settings }));
+  events.itemsDue.on((incoming) => {
+    if (!incoming?.length) return;
+    set((s) => {
+      const existing = new Map(s.dueAlerts.map((d) => [d.item.id, d]));
+      for (const d of incoming) existing.set(d.item.id, d);
+      return { dueAlerts: [...existing.values()] };
+    });
+    void refresh();
+  });
+  events.focusDue.on((target) => {
+    void handleFocusDue(target);
+  });
   try {
     const settings = await Atlas.settings();
     set({ settings, orgId: settings.currentOrgId, projectId: settings.currentProjectId });
@@ -406,6 +432,32 @@ export function setView(view: View) {
   if (view === "overview" || view === "trash" || view === "projects") void refresh();
 }
 
+export function setBoardStatus(boardStatus: ItemStatus) {
+  set({ boardStatus });
+}
+
+export function openBoardScheduled() {
+  set({ boardStatus: "scheduled", view: "projects" });
+  void refresh();
+}
+
+async function handleFocusDue(target: FocusTarget) {
+  if (target.boardScheduled) {
+    openBoardScheduled();
+    return;
+  }
+  if (!target.projectId || !target.itemId) return;
+  if (target.orgId && target.orgId !== get().orgId) {
+    set({ orgId: target.orgId });
+    void Atlas.setCurrentOrg(target.orgId);
+  }
+  openProject(target.projectId);
+  set({ view: "queue" });
+  await refresh();
+  const it = get().items.find((i) => i.id === target.itemId);
+  if (it) showItem(it);
+}
+
 /** Back to the project's queue from the trash or 全部项目, as picking a project or module in the sidebar does. */
 function leaveTrash() {
   const view = get().view;
@@ -493,7 +545,7 @@ export function layoutQueue(
 /** The section of the queue an item shows in now, or undefined when it does not show. */
 export function sectionOf(id: number): ItemStatus | undefined {
   const trees = layoutQueue(get());
-  return (["doing", "todo", "done"] as const).find((st) => trees[st].some((t) => t.rows.some((r) => r.item.id === id)));
+  return (["doing", "scheduled", "todo", "done"] as const).find((st) => trees[st].some((t) => t.rows.some((r) => r.item.id === id)));
 }
 
 export function setTypeFilter(typeFilter: TypeFilter) {
@@ -573,13 +625,14 @@ export function matchesStatus(item: Item, statusFilter: StatusFilter): boolean {
 
 export interface Sections {
   doing: Item[];
+  scheduled: Item[];
   todo: Item[];
   done: Item[];
 }
 
 /** The items that show, by status, in their order. */
 export function sections(items: Item[], typeFilter: TypeFilter, moduleFilter: ModuleFilter): Sections {
-  const out: Sections = { doing: [], todo: [], done: [] };
+  const out: Sections = { doing: [], scheduled: [], todo: [], done: [] };
   for (const it of items) {
     if (matchesFilters(it, typeFilter, moduleFilter)) out[it.status].push(it);
   }
@@ -733,7 +786,7 @@ export async function editOrg(id: number, draft: OrgDraft): Promise<Org> {
  */
 export async function deleteOrg(id: number) {
   const theirs = get().projects.find((p) => p.orgId === id && isChores(p));
-  const merged = theirs ? theirs.counts.todo + theirs.counts.doing + theirs.counts.done : 0;
+  const merged = theirs ? theirs.counts.todo + theirs.counts.doing + theirs.counts.scheduled + theirs.counts.done : 0;
   const moved = await run(Atlas.deleteOrg(id));
   if (moved === undefined) return;
   const personal = get().orgs.find((o) => o.personal);
@@ -869,6 +922,57 @@ async function applyStatus(id: number, status: ItemStatus) {
  */
 export async function setItemStatus(id: number, status: ItemStatus) {
   await applySteps([{ kind: "status", id, status }]);
+}
+
+/** Sets an item's status to scheduled for at (Unix ms). */
+export async function scheduleItem(id: number, at: number) {
+  const item = await editItem(Atlas.scheduleItem(id, at));
+  if (item) {
+    dismissDueAlert(id);
+    setSectionOpen("scheduled", true);
+    void refresh();
+  }
+  return item;
+}
+
+/** Schedules multiple items for at (Unix ms). */
+export async function scheduleItems(ids: number[], at: number) {
+  const items = await run(Atlas.scheduleItems(ids, at));
+  if (items) {
+    mergeAll(items);
+    for (const id of ids) dismissDueAlert(id);
+    setSectionOpen("scheduled", true);
+    void refresh();
+  }
+  return items;
+}
+
+/** Snoozes an item to a later time at (Unix ms). */
+export async function snoozeItem(id: number, at: number) {
+  const item = await editItem(Atlas.snoozeItem(id, at));
+  if (item) {
+    dismissDueAlert(id);
+    void refresh();
+  }
+  return item;
+}
+
+/** Clears an item's schedule and moves a scheduled item back to todo. */
+export async function unscheduleItem(id: number) {
+  const item = await editItem(Atlas.unscheduleItem(id));
+  if (item) {
+    dismissDueAlert(id);
+    void refresh();
+  }
+  return item;
+}
+
+export function dismissDueAlert(itemId: number) {
+  set((s) => ({ dueAlerts: s.dueAlerts.filter((d) => d.item.id !== itemId) }));
+}
+
+export function dismissAllDueAlerts() {
+  set({ dueAlerts: [] });
 }
 
 /** A move of an item, with those under it, as Store.MoveItem makes it. */
@@ -1044,11 +1148,13 @@ function withStatus(item: Item, status: ItemStatus): Item {
   const now = Date.now();
   switch (status) {
     case "doing":
-      return { ...item, status, startedAt: now, doneAt: 0 };
+      return { ...item, status, startedAt: now, doneAt: 0, scheduledAt: 0, remindedAt: 0 };
     case "done":
-      return { ...item, status, doneAt: now };
+      return { ...item, status, doneAt: now, scheduledAt: 0, remindedAt: 0 };
     case "todo":
-      return { ...item, status, startedAt: 0, doneAt: 0 };
+      return { ...item, status, startedAt: 0, doneAt: 0, scheduledAt: 0, remindedAt: 0 };
+    case "scheduled":
+      return { ...item, status, doneAt: 0, remindedAt: 0 };
   }
 }
 
@@ -1086,7 +1192,7 @@ function statusChange(items: Item[], id: number, status: ItemStatus, drop: boole
     else if (status === "done" && it.status !== "done") to = "done";
     else if (leaving && it.status === "done" && it.doneWith === id) to = reopenStatus(it);
     if (v !== id && to) change.carried.set(v, to);
-    if (drop && status === "todo" && (to ?? it.status) === "doing") to = "todo";
+    if (drop && status === "todo" && ((to ?? it.status) === "doing" || (to ?? it.status) === "scheduled")) to = "todo";
     if (to && to !== it.status) change.plan.set(v, to);
   }
   return change;

@@ -31,14 +31,14 @@ type trashRef struct {
 
 const trashColumns = `t.id, t.batch, t.deleted_at, t.item_id, t.project_id, COALESCE(t.parent_id, 0), COALESCE(t.module_id, 0),
 	t.type, t.status, t.title, t.note, t.deeplink, t.created_at, COALESCE(t.started_at, 0), COALESCE(t.done_at, 0),
-	COALESCE(t.done_with, 0), t.updated_at, json_array_length(t.lifted)`
+	COALESCE(t.done_with, 0), COALESCE(t.scheduled_at, 0), COALESCE(t.reminded_at, 0), t.updated_at, json_array_length(t.lifted)`
 
 func scanTrash(row scanner) (TrashEntry, error) {
 	var e TrashEntry
 	it := &e.Item
 	err := row.Scan(&e.ID, &e.Batch, &e.DeletedAt, &it.ID, &it.ProjectID, &it.ParentID, &it.ModuleID,
 		&it.Type, &it.Status, &it.Title, &it.Note, &it.Deeplink, &it.CreatedAt, &it.StartedAt, &it.DoneAt,
-		&it.DoneWith, &it.UpdatedAt, &e.Lifted)
+		&it.DoneWith, &it.ScheduledAt, &it.RemindedAt, &it.UpdatedAt, &e.Lifted)
 	return e, err
 }
 
@@ -122,10 +122,10 @@ func trashItemIn(tx *sql.Tx, id, batch, now int64) error {
 		return err
 	}
 	if _, err := tx.Exec(`INSERT INTO trash (batch, deleted_at, item_id, project_id, parent_id, parent_created, place, module_id,
-			type, status, title, note, deeplink, auto_title, created_at, started_at, done_at, done_with, updated_at, lifted, carried,
+			type, status, title, note, deeplink, auto_title, created_at, started_at, done_at, done_with, scheduled_at, reminded_at, updated_at, lifted, carried,
 			deps, canvas_x, canvas_y)
 		SELECT ?, ?, id, project_id, parent_id, ?, ?, module_id,
-			type, status, title, note, deeplink, auto_title, created_at, started_at, done_at, done_with, updated_at, ?, ?,
+			type, status, title, note, deeplink, auto_title, created_at, started_at, done_at, done_with, scheduled_at, reminded_at, updated_at, ?, ?,
 			?, (SELECT x FROM item_canvas WHERE item_id = items.id), (SELECT y FROM item_canvas WHERE item_id = items.id)
 		FROM items WHERE id = ?`,
 		batch, now, parentCreated, slices.Index(siblings, id), lifted, carried, deps, id); err != nil {
@@ -279,8 +279,8 @@ func restoreEntryIn(tx *sql.Tx, entryID, now int64) (Item, error) {
 		}
 	}
 	if _, err := tx.Exec(`INSERT INTO items (id, project_id, parent_id, module_id, type, status, title, note, deeplink,
-			auto_title, sort_order, created_at, started_at, done_at, updated_at)
-		SELECT ?, project_id, ?, ?, type, status, title, note, deeplink, auto_title, 0, created_at, started_at, done_at, updated_at
+			auto_title, sort_order, created_at, started_at, done_at, scheduled_at, reminded_at, updated_at)
+		SELECT ?, project_id, ?, ?, type, status, title, note, deeplink, auto_title, 0, created_at, started_at, done_at, scheduled_at, reminded_at, updated_at
 		FROM trash WHERE id = ?`, newID, nullable(parent), nullable(module), entryID); err != nil {
 		return Item{}, err
 	}

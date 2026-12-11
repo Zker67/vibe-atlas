@@ -26,6 +26,7 @@ import { Scroller } from "@/components/ui/scroller";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { copyItem, openLink, select, setItemNote, setItemStatus, setItemTitle, useAtlas } from "@/state/atlas";
+import { askSchedule } from "@/state/dialogs";
 import { closeImmersive, FONT_SIZES, type LineWidth, setImmersivePrefs, useImmersive } from "@/state/immersive";
 import { IconButton } from "./icon-button";
 import { StatusPicker, TypeSelect } from "./item-detail";
@@ -148,7 +149,13 @@ function ImmersiveBody({ item }: { item: Item }) {
     <>
       <header className="flex h-12 shrink-0 items-center gap-2 border-b px-3">
         <TitleField item={item} />
-        <StatusPicker value={item.status} onPick={(status) => void setItemStatus(item.id, status)} />
+        <StatusPicker
+          value={item.status}
+          onPick={(status) => {
+            if (status === "scheduled") askSchedule({ ids: [item.id], currentAt: item.scheduledAt });
+            else void setItemStatus(item.id, status);
+          }}
+        />
         <TypeSelect item={item} />
         <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-border" />
         <IconButton label="上一条" shortcut="Alt+PageUp" onClick={() => step(-1)}>

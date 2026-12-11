@@ -1,16 +1,18 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { ChevronRight, ListChecks, Timer } from "lucide-react";
+import { AlarmClock, ChevronRight, ListChecks, Play, Timer } from "lucide-react";
 import type { Counts, Item, ItemStatus, Project } from "@/mygo";
 import { FADED_ICON, stageFaded } from "@/lib/project-sort";
-import { elapsed, fullTime, useNow } from "@/lib/time";
+import { elapsed, fullTime, isItemDue, useNow } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { inQueueOrder, openProject, showItemInProject, useAtlas } from "@/state/atlas";
+import { inQueueOrder, openProject, setBoardStatus, setItemStatus, showItemInProject, useAtlas } from "@/state/atlas";
 import { ProjectIcon } from "./entity-icon";
+import { IconButton } from "./icon-button";
 import { TypeIcon } from "./item-marks";
 import { Card, ProgressBody, total } from "./overview";
+import { ScheduledChip, SnoozeMenu } from "./schedule-popover";
 
-const STATUSES: ItemStatus[] = ["doing", "todo", "done"];
+const STATUSES: ItemStatus[] = ["doing", "scheduled", "todo", "done"];
 
 /** How many done items show at first, and how many more each click shows. */
 const DONE_PAGE = 100;
@@ -23,10 +25,11 @@ interface Group {
 }
 
 function sumCounts(projects: Project[]): Counts {
-  const c: Counts = { todo: 0, doing: 0, done: 0 };
+  const c: Counts = { todo: 0, doing: 0, scheduled: 0, done: 0 };
   for (const p of projects) {
     c.todo += p.counts.todo;
     c.doing += p.counts.doing;
+    c.scheduled += p.counts.scheduled;
     c.done += p.counts.done;
   }
   return c;
@@ -41,7 +44,7 @@ function sumCounts(projects: Project[]): Counts {
  */
 export function BoardItems({ projects, tag }: { projects: Project[]; tag?: ReactNode }) {
   const all = useAtlas((s) => (s.activityOrg === s.orgId ? s.boardItems : null));
-  const [status, setStatus] = useState<ItemStatus>("doing");
+  const status = useAtlas((s) => s.boardStatus);
   const [limit, setLimit] = useState(DONE_PAGE);
   const now = useNow();
 
@@ -53,13 +56,16 @@ export function BoardItems({ projects, tag }: { projects: Project[]; tag?: React
       if (list) list.push(it);
       else of.set(it.projectId, [it]);
     }
-    const out: Record<ItemStatus, Group[]> = { doing: [], todo: [], done: [] };
+    const out: Record<ItemStatus, Group[]> = { doing: [], scheduled: [], todo: [], done: [] };
     for (const project of projects) {
       const items = of.get(project.id) ?? [];
-      // Doing as they were started and done the latest first, as fetched; to do in the queue's order.
+      // Doing as they were started, scheduled soonest first, done latest first; to do in the queue's order.
       const todo = new Map(items.filter((i) => i.status === "todo").map((i) => [i.id, i]));
+      const scheduled = items.filter((i) => i.status === "scheduled");
+      scheduled.sort((a, b) => (a.scheduledAt || Infinity) - (b.scheduledAt || Infinity) || a.id - b.id);
       const lists: Record<ItemStatus, Item[]> = {
         doing: items.filter((i) => i.status === "doing"),
+        scheduled,
         todo: inQueueOrder(items, todo.keys()).map((id) => todo.get(id)!),
         done: items.filter((i) => i.status === "done"),
       };
@@ -70,6 +76,11 @@ export function BoardItems({ projects, tag }: { projects: Project[]; tag?: React
     }
     return out;
   }, [all, projects]);
+
+  const dueCount = useMemo(
+    () => groups.scheduled.reduce((n, g) => n + g.items.filter((i) => isItemDue(i, now)).length, 0),
+    [groups.scheduled, now],
+  );
 
   const count = (s: ItemStatus) => groups[s].reduce((n, g) => n + g.total, 0);
   const counts = sumCounts(projects);
@@ -98,15 +109,22 @@ export function BoardItems({ projects, tag }: { projects: Project[]; tag?: React
       <ProgressBody
         counts={counts}
         value={status}
+        dueCount={dueCount}
         onPick={(s) => {
-          setStatus(s);
+          setBoardStatus(s);
           setLimit(DONE_PAGE);
         }}
       />
       <div className={cn("flex flex-col gap-1 border-t border-foreground/[0.06] px-2 pt-2 pb-2", !all && "opacity-40")}>
         {all && shown.length === 0 && (
           <p className="px-2 py-6 text-center text-xs text-muted-foreground">
-            {status === "doing" ? "没有进行中的改进点" : status === "todo" ? "没有待办的改进点" : "还没有完成的改进点"}
+            {status === "doing"
+              ? "没有进行中的改进点"
+              : status === "scheduled"
+                ? "没有定时的改进点"
+                : status === "todo"
+                  ? "没有待办的改进点"
+                  : "还没有完成的改进点"}
           </p>
         )}
         {shown.map((g) => (
@@ -137,8 +155,9 @@ export function BoardItems({ projects, tag }: { projects: Project[]; tag?: React
   );
 }
 
-/** An item: its kind, its parent's title faint before its own, and when it started, was noted or done. */
+/** An item: its kind, its parent's title faint before its own, and when it started, is scheduled, was noted or done. */
 function ItemRow({ item, parent, now }: { item: Item; parent: Item | undefined; now: number }) {
+  const due = isItemDue(item, now);
   const at = item.status === "doing" ? item.startedAt : item.status === "done" ? item.doneAt : item.createdAt;
   const span = elapsed(at, now);
   const label =
@@ -152,22 +171,47 @@ function ItemRow({ item, parent, now }: { item: Item; parent: Item | undefined; 
           : "刚记下"
         : `${span}前${item.status === "done" ? "完成" : "记下"}`;
   return (
-    <button
-      type="button"
-      onClick={() => void showItemInProject(item)}
-      className="signal-row group flex h-9 items-center gap-2.5 rounded-md pr-2 pl-7 text-left transition-colors hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
-    >
-      <TypeIcon type={item.type} />
-      <span className="flex min-w-0 flex-1 items-baseline gap-1">
-        {parent && <span className="max-w-[40%] shrink-0 truncate text-xs text-muted-foreground">{parent.title} ›</span>}
-        <span className="min-w-0 truncate">{item.title}</span>
-      </span>
-      {at > 0 && (
-        <span title={fullTime(at)} className="flex shrink-0 items-center justify-end gap-1 whitespace-nowrap">
-          {item.status === "doing" && <Timer className="size-3 shrink-0 text-doing" />}
-          <span className="meta-mono text-muted-foreground">{label}</span>
-        </span>
+    <div
+      className={cn(
+        "signal-row group flex h-9 items-center gap-2 rounded-md pr-2 pl-7 transition-colors",
+        due ? "bg-scheduled/[0.06] hover:bg-scheduled/[0.11]" : "hover:bg-accent/60",
       )}
-    </button>
+    >
+      <button
+        type="button"
+        onClick={() => void showItemInProject(item)}
+        className="flex h-full min-w-0 flex-1 items-center gap-2.5 text-left focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+      >
+        <TypeIcon type={item.type} />
+        <span className="flex min-w-0 flex-1 items-baseline gap-1">
+          {parent && <span className="max-w-[40%] shrink-0 truncate text-xs text-muted-foreground">{parent.title} ›</span>}
+          <span className="min-w-0 truncate">{item.title}</span>
+        </span>
+      </button>
+      {item.status === "scheduled" ? (
+        <div className="flex shrink-0 items-center gap-1">
+          <ScheduledChip item={item} now={now} />
+          <div className="flex items-center opacity-0 transition-opacity duration-100 group-hover:opacity-100 focus-within:opacity-100">
+            <IconButton label="开始进行" size="icon-xs" onClick={() => void setItemStatus(item.id, "doing")}>
+              <Play />
+            </IconButton>
+            {due && (
+              <SnoozeMenu itemId={item.id}>
+                <IconButton label="稍后提醒" size="icon-xs">
+                  <AlarmClock />
+                </IconButton>
+              </SnoozeMenu>
+            )}
+          </div>
+        </div>
+      ) : (
+        at > 0 && (
+          <span title={fullTime(at)} className="flex shrink-0 items-center justify-end gap-1 whitespace-nowrap">
+            {item.status === "doing" && <Timer className="size-3 shrink-0 text-doing" />}
+            <span className="meta-mono text-muted-foreground">{label}</span>
+          </span>
+        )
+      )}
+    </div>
   );
 }

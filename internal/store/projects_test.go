@@ -414,6 +414,18 @@ func TestOpenUpgradesVersion9(t *testing.T) {
 	delete(after, "projects")
 	delete(after, "projects_by_name")
 	delete(after, "projects_chores")
+	// Migration 11 adds scheduled_at and reminded_at to items and trash, plus items_by_scheduled.
+	if got := after["items"]; !strings.HasSuffix(got, ",scheduled_at,reminded_at rows 3") {
+		t.Fatalf("items after = %s", got)
+	}
+	if got := after["trash"]; !strings.HasSuffix(got, ",scheduled_at,reminded_at rows 1") {
+		t.Fatalf("trash after = %s", got)
+	}
+	delete(before, "items")
+	delete(after, "items")
+	delete(after, "items_by_scheduled")
+	delete(before, "trash")
+	delete(after, "trash")
 	if !maps.Equal(before, after) {
 		t.Fatalf("shape before %v, after %v", before, after)
 	}

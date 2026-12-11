@@ -28,13 +28,14 @@ type ItemStatus string
 
 // The statuses of items.
 const (
-	StatusTodo  ItemStatus = "todo"  // 待办
-	StatusDoing ItemStatus = "doing" // 进行中
-	StatusDone  ItemStatus = "done"  // 完成
+	StatusTodo      ItemStatus = "todo"      // 待办
+	StatusDoing     ItemStatus = "doing"     // 进行中
+	StatusScheduled ItemStatus = "scheduled" // 定时
+	StatusDone      ItemStatus = "done"      // 完成
 )
 
 func (s ItemStatus) valid() bool {
-	return s == StatusTodo || s == StatusDoing || s == StatusDone
+	return s == StatusTodo || s == StatusDoing || s == StatusScheduled || s == StatusDone
 }
 
 // Item is one thing to do in a project: an improvement, a bug or a new
@@ -65,24 +66,33 @@ type Item struct {
 	// DoneWith is the item above this one whose completion carried it to
 	// done, or 0: reopening that item takes it back. Changing its status by
 	// hand clears it.
-	DoneWith  int64 `json:"doneWith"`
-	UpdatedAt int64 `json:"updatedAt"`
+	DoneWith int64 `json:"doneWith"`
+	// ScheduledAt is when a scheduled item is set to remind the user, in
+	// Unix milliseconds, or 0 when not scheduled.
+	ScheduledAt int64 `json:"scheduledAt"`
+	// RemindedAt is when the app last raised a desktop notification for
+	// ScheduledAt, in Unix milliseconds, or 0 while not yet reminded.
+	RemindedAt int64 `json:"remindedAt"`
+	UpdatedAt  int64 `json:"updatedAt"`
 }
 
 const itemColumns = `id, project_id, COALESCE(parent_id, 0), COALESCE(module_id, 0), type, status, title, note, deeplink,
-	sort_order, created_at, COALESCE(started_at, 0), COALESCE(done_at, 0), COALESCE(done_with, 0), updated_at`
+	sort_order, created_at, COALESCE(started_at, 0), COALESCE(done_at, 0), COALESCE(done_with, 0),
+	COALESCE(scheduled_at, 0), COALESCE(reminded_at, 0), updated_at`
 
 func scanItem(row scanner) (Item, error) {
 	var it Item
 	err := row.Scan(&it.ID, &it.ProjectID, &it.ParentID, &it.ModuleID, &it.Type, &it.Status, &it.Title, &it.Note, &it.Deeplink,
-		&it.SortOrder, &it.CreatedAt, &it.StartedAt, &it.DoneAt, &it.DoneWith, &it.UpdatedAt)
+		&it.SortOrder, &it.CreatedAt, &it.StartedAt, &it.DoneAt, &it.DoneWith,
+		&it.ScheduledAt, &it.RemindedAt, &it.UpdatedAt)
 	return it, err
 }
 
-// itemOrder lists doing items first, in the order they were started, then
+// itemOrder lists doing items first, then scheduled items soonest first, then
 // the items to do in the user's order, then done items, the latest first.
-const itemOrder = ` ORDER BY CASE status WHEN 'doing' THEN 0 WHEN 'todo' THEN 1 ELSE 2 END,
+const itemOrder = ` ORDER BY CASE status WHEN 'doing' THEN 0 WHEN 'scheduled' THEN 1 WHEN 'todo' THEN 2 ELSE 3 END,
 	CASE WHEN status = 'doing' THEN started_at END,
+	CASE WHEN status = 'scheduled' THEN scheduled_at END,
 	CASE WHEN status = 'todo' THEN sort_order END,
 	CASE WHEN status = 'done' THEN done_at END DESC,
 	id`
@@ -139,9 +149,13 @@ type NewItem struct {
 	// Deeplink is the link the item is bound to, or "" for none. See
 	// NormalizeDeeplink for the links it takes.
 	Deeplink string `json:"deeplink,omitempty"`
-	// Status is the status it starts in, StatusTodo when empty; a doing or
-	// done item is stamped as started or done now.
+	// Status is the status it starts in, StatusTodo when empty (or
+	// StatusScheduled when ScheduledAt is set); a doing or done item is
+	// stamped as started or done now.
 	Status ItemStatus `json:"status,omitempty"`
+	// ScheduledAt is when a scheduled item reminds the user, in Unix
+	// milliseconds, or 0 for none.
+	ScheduledAt int64 `json:"scheduledAt,omitempty"`
 }
 
 // checkModule fails unless moduleID is 0 or a module of the project.
@@ -202,10 +216,20 @@ func (s *Store) CreateItem(in NewItem) (Item, error) {
 		return Item{}, userErr("未知的类型：%s", in.Type)
 	}
 	if in.Status == "" {
-		in.Status = StatusTodo
+		if in.ScheduledAt > 0 {
+			in.Status = StatusScheduled
+		} else {
+			in.Status = StatusTodo
+		}
 	}
 	if !in.Status.valid() {
 		return Item{}, userErr("未知的状态：%s", in.Status)
+	}
+	if in.Status == StatusScheduled && in.ScheduledAt <= 0 {
+		return Item{}, userErr("请先设置定时时间")
+	}
+	if in.Status != StatusScheduled {
+		in.ScheduledAt = 0
 	}
 	if err := checkText(in.Note, "备注"); err != nil {
 		return Item{}, err
@@ -241,8 +265,8 @@ func (s *Store) CreateItem(in NewItem) (Item, error) {
 		case StatusDone:
 			done = now
 		}
-		_, err = tx.Exec(`INSERT INTO items (id, project_id, parent_id, module_id, type, status, title, note, deeplink, sort_order, created_at, started_at, done_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, in.ProjectID, nullable(in.ParentID), nullable(in.ModuleID), in.Type, in.Status, title, in.Note, link, order, now, nullable(started), nullable(done), now)
+		_, err = tx.Exec(`INSERT INTO items (id, project_id, parent_id, module_id, type, status, title, note, deeplink, sort_order, created_at, started_at, done_at, scheduled_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, in.ProjectID, nullable(in.ParentID), nullable(in.ModuleID), in.Type, in.Status, title, in.Note, link, order, now, nullable(started), nullable(done), nullable(in.ScheduledAt), now)
 		if err != nil {
 			return err
 		}
@@ -401,11 +425,16 @@ func (s *Store) SetItemStatus(id int64, status ItemStatus) (Item, error) {
 			var err error
 			switch status {
 			case StatusDoing:
-				_, err = tx.Exec(`UPDATE items SET status = 'doing', started_at = ?, done_at = NULL, done_with = NULL, updated_at = ? WHERE id = ?`, now, now, id)
+				_, err = tx.Exec(`UPDATE items SET status = 'doing', started_at = ?, done_at = NULL, done_with = NULL, scheduled_at = NULL, reminded_at = NULL, updated_at = ? WHERE id = ?`, now, now, id)
 			case StatusDone:
-				_, err = tx.Exec(`UPDATE items SET status = 'done', done_at = ?, done_with = NULL, updated_at = ? WHERE id = ?`, now, now, id)
+				_, err = tx.Exec(`UPDATE items SET status = 'done', done_at = ?, done_with = NULL, scheduled_at = NULL, reminded_at = NULL, updated_at = ? WHERE id = ?`, now, now, id)
 			case StatusTodo:
-				_, err = tx.Exec(`UPDATE items SET status = 'todo', started_at = NULL, done_at = NULL, done_with = NULL, updated_at = ? WHERE id = ?`, now, id)
+				_, err = tx.Exec(`UPDATE items SET status = 'todo', started_at = NULL, done_at = NULL, done_with = NULL, scheduled_at = NULL, reminded_at = NULL, updated_at = ? WHERE id = ?`, now, id)
+			case StatusScheduled:
+				if it.ScheduledAt <= 0 {
+					return userErr("请先设置定时时间")
+				}
+				_, err = tx.Exec(`UPDATE items SET status = 'scheduled', done_at = NULL, done_with = NULL, reminded_at = NULL, updated_at = ? WHERE id = ?`, now, id)
 			}
 			if err != nil {
 				return err
@@ -451,7 +480,7 @@ const below = `(WITH RECURSIVE down(id) AS (
 // carryDone marks the items under id not done yet done, as carried by it.
 // Items done already keep their status, their time and what carried them.
 func carryDone(tx *sql.Tx, id, now int64) error {
-	_, err := tx.Exec(`UPDATE items SET status = 'done', done_at = ?, done_with = ?, updated_at = ?
+	_, err := tx.Exec(`UPDATE items SET status = 'done', done_at = ?, done_with = ?, scheduled_at = NULL, reminded_at = NULL, updated_at = ?
 		WHERE status != 'done' AND id IN `+below, now, id, now, id)
 	return err
 }
@@ -682,7 +711,7 @@ func (s *Store) UnmergeItems(u Unmerge) ([]Item, error) {
 		if err != nil {
 			return err
 		}
-		if !slices.Equal(kids, []int64{u.TargetID, u.ItemID}) || parent.Note != "" || parent.Deeplink != "" || parent.Status != u.ParentStatus {
+		if !slices.Equal(kids, []int64{u.TargetID, u.ItemID}) || parent.Note != "" || parent.Deeplink != "" || parent.Status != u.ParentStatus || parent.ScheduledAt != 0 {
 			return errUnmergeChanged
 		}
 		var deps int

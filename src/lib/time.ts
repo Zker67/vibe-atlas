@@ -94,3 +94,88 @@ export function duration(from: number, to: number): string {
   const span = elapsed(from, to);
   return span === "刚刚" ? "不到 1 分钟" : span;
 }
+
+/** Whether a scheduled item has reached (or passed) its scheduled time. */
+export function isItemDue(item: { status: string; scheduledAt: number }, now = Date.now()): boolean {
+  return item.status === "scheduled" && item.scheduledAt > 0 && item.scheduledAt <= now;
+}
+
+/** Formats a scheduled target time: 今天 18:00, 明天 09:00, 后天 09:00, 12月15日 10:00, or 2027年1月2日 09:00. */
+export function formatScheduled(ms: number, now = Date.now()): string {
+  if (!ms) return "";
+  const d = new Date(ms);
+  const diffDays = Math.round((startOfDay(ms) - startOfDay(now)) / DAY);
+  if (diffDays === 0) return `今天 ${hhmm(d)}`;
+  if (diffDays === 1) return `明天 ${hhmm(d)}`;
+  if (diffDays === 2) return `后天 ${hhmm(d)}`;
+  if (diffDays === -1) return `昨天 ${hhmm(d)}`;
+  if (d.getFullYear() === new Date(now).getFullYear()) return `${d.getMonth() + 1}月${d.getDate()}日 ${hhmm(d)}`;
+  return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 ${hhmm(d)}`;
+}
+
+/** Short label for a scheduled item in rows and cards, distinguishing upcoming vs due. */
+export function scheduledBadge(ms: number, now = Date.now()): { due: boolean; label: string } {
+  if (!ms) return { due: false, label: "" };
+  const diff = ms - now;
+  if (diff <= 0) {
+    const ago = elapsed(ms, now);
+    return { due: true, label: ago === "刚刚" ? "已到点" : `已到点 · ${ago}前` };
+  }
+  const mins = Math.ceil(diff / 60_000);
+  if (mins < 60) return { due: false, label: `${mins} 分钟后` };
+  const hours = Math.floor(mins / 60);
+  if (hours < 6) return { due: false, label: `${hours} 小时后` };
+  return { due: false, label: formatScheduled(ms, now) };
+}
+
+export interface TimePreset {
+  label: string;
+  hint: string;
+  at: number;
+}
+
+/** Quick presets for picking a one-shot schedule time. */
+export function schedulePresets(now = Date.now()): TimePreset[] {
+  const out: TimePreset[] = [];
+  const in15 = now + 15 * 60_000;
+  out.push({ label: "15 分钟后", hint: hhmm(new Date(in15)), at: in15 });
+  const in60 = now + 60 * 60_000;
+  out.push({ label: "1 小时后", hint: hhmm(new Date(in60)), at: in60 });
+
+  for (const hour of [18, 20]) {
+    const d = new Date(now);
+    d.setHours(hour, 0, 0, 0);
+    if (d.getTime() > now + 10 * 60_000) {
+      const mins = Math.ceil((d.getTime() - now) / 60_000);
+      const hint = mins < 60 ? `${mins} 分钟后` : `${Math.round(mins / 60)} 小时后`;
+      out.push({ label: `今天 ${hour}:00`, hint, at: d.getTime() });
+    }
+  }
+
+  const tomorrow = new Date(now);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  tomorrow.setHours(9, 0, 0, 0);
+  out.push({ label: "明天 09:00", hint: `${tomorrow.getMonth() + 1}月${tomorrow.getDate()}日`, at: tomorrow.getTime() });
+
+  const nextMon = new Date(now);
+  const daysToMon = ((8 - nextMon.getDay()) % 7) || 7;
+  nextMon.setDate(nextMon.getDate() + daysToMon);
+  nextMon.setHours(9, 0, 0, 0);
+  if (nextMon.getTime() !== tomorrow.getTime()) {
+    out.push({ label: "下周一 09:00", hint: `${nextMon.getMonth() + 1}月${nextMon.getDate()}日`, at: nextMon.getTime() });
+  }
+  return out;
+}
+
+/** Quick snooze options for a due item. */
+export function snoozePresets(now = Date.now()): { label: string; at: number }[] {
+  const tomorrow = new Date(now);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  tomorrow.setHours(9, 0, 0, 0);
+  return [
+    { label: "15 分钟后", at: now + 15 * 60_000 },
+    { label: "1 小时后", at: now + 60 * 60_000 },
+    { label: "3 小时后", at: now + 3 * 60 * 60_000 },
+    { label: "明天 09:00", at: tomorrow.getTime() },
+  ];
+}

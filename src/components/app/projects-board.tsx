@@ -22,7 +22,7 @@ import { StageContextSub } from "./stage";
 const CARD_DAYS = 14;
 
 /** The order of the statuses on a card, as the queue shows them. */
-const STATUS_ORDER = (["doing", "todo", "done"] as const).map(statusInfo);
+const STATUS_ORDER = (["doing", "scheduled", "todo", "done"] as const).map(statusInfo);
 
 const DoneIcon = statusInfo("done").icon;
 

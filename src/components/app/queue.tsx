@@ -15,12 +15,14 @@ import { toast } from "sonner";
 import { create } from "zustand";
 import { DndContext, DragOverlay, PointerSensor, useDraggable, useSensor, useSensors, type DragStartEvent } from "@dnd-kit/core";
 import {
+  AlarmClock,
   ArchiveX,
   ArrowRightLeft,
   Boxes,
   ChevronRight,
   CircleCheck,
   CircleDot,
+  Clock,
   Combine,
   Copy,
   CornerDownRight,
@@ -46,7 +48,7 @@ import { cn } from "@/lib/utils";
 import { acceleratorKeys, isComposing } from "@/lib/keys";
 import { nextType, statusInfo, UNSORTED } from "@/lib/labels";
 import { isChores, stageFaded } from "@/lib/project-sort";
-import { elapsed, formatTime, useNow } from "@/lib/time";
+import { elapsed, formatTime, isItemDue, snoozePresets, useNow } from "@/lib/time";
 import { errorMessage, run } from "@/lib/api";
 import { ancestors, applyMove, buildForest, linkSource, subtreeIds, topMost, type Row, type TreeRows } from "@/lib/tree";
 import { depIndex, waitingFor } from "@/lib/deps";
@@ -104,6 +106,7 @@ import {
   setSectionOpen,
   setSelection,
   sharesLinks,
+  snoozeItem,
   statusChanges,
   toggleCollapsed,
   toggleItemDoing,
@@ -116,12 +119,13 @@ import {
   type Drop as ItemDrop,
 } from "@/state/atlas";
 import { PURGE_KEY, purgeKeyDown, usePurgeKey } from "@/lib/purge-key";
-import { askConfirm } from "@/state/dialogs";
+import { askConfirm, askSchedule } from "@/state/dialogs";
 import { rememberSession, sessionLabel, useSessionLook } from "@/state/sessions";
 import { AgentIcon } from "./agent-icon";
 import { SessionPicker } from "./session-picker";
 import { IconButton } from "./icon-button";
 import { StatusButton, TypeChip, TypeIcon } from "./item-marks";
+import { ScheduledChip, SnoozeMenu } from "./schedule-popover";
 
 const DONE_PAGE = 50;
 
@@ -150,11 +154,12 @@ function sectionShown(s: Pick<QueueLayoutState, "statusFilter" | "sectionOpen">,
   return s.statusFilter === section || (s.statusFilter === "all" && s.sectionOpen[section]);
 }
 
-/** The trees each section shows now, 进行中, 待办, 已完成: none for a closed section, done a page at a time. */
+/** The trees each section shows now, 进行中, 定时, 待办, 已完成: none for a closed section, done a page at a time. */
 function shownTrees(s: QueueLayoutState, doneLimit: number): TreeRows[][] {
   const t = layoutQueue(s);
   return [
     sectionShown(s, "doing") ? t.doing : [],
+    sectionShown(s, "scheduled") ? t.scheduled : [],
     sectionShown(s, "todo") ? t.todo : [],
     sectionShown(s, "done") ? t.done.slice(0, doneLimit) : [],
   ];
@@ -556,7 +561,7 @@ function dropAt(x: number, y: number, dx: number, map: DropMap, group: Item[], m
   const first = zone === "after" && row.hasChildren && !row.collapsed && info.next?.depth === row.depth + 1 ? info.next : undefined;
   const under = zone === "after" && dx >= INDENT;
   if (under && !first) return { kind: "row", overId, zone: "child", status: null, count: 0 };
-  if (row.depth === 0 && info.section === "done" && !under) return sectionDrop(group, info.section);
+  if (row.depth === 0 && (info.section === "done" || info.section === "scheduled") && !under) return sectionDrop(group, info.section);
   if (first) {
     if (moving.has(first.item.id)) return null;
     return { kind: "row", overId: first.item.id, zone: "before", status: null, count: 0 };
@@ -593,7 +598,7 @@ async function dropOnModule(item: Item, groupSize: number, moving: ReadonlySet<n
 }
 
 /** The sections of the queue, top to bottom. */
-const SECTIONS: ItemStatus[] = ["doing", "todo", "done"];
+const SECTIONS: ItemStatus[] = ["doing", "scheduled", "todo", "done"];
 
 /** How many items of the trees match the filters. */
 const countOf = (trees: TreeRows[]) => trees.reduce((n, t) => n + t.matched, 0);
@@ -609,7 +614,7 @@ function QueueDnd({ trees, children }: { trees: TreeRows[][]; children: ReactNod
         t.rows.forEach((row, j) => rows.set(row.item.id, { row, section: SECTIONS[i]!, next: t.rows[j + 1] }));
       }
     });
-    return { rows, todoRoots: (trees[1] ?? []).map((t) => t.root.id) };
+    return { rows, todoRoots: (trees[2] ?? []).map((t) => t.root.id) };
   }, [trees]);
   const current = useRef(map);
   useLayoutEffect(() => {
@@ -672,6 +677,10 @@ function QueueDnd({ trees, children }: { trees: TreeRows[][]; children: ReactNod
     } else if (drop.kind === "project") {
       void moveItemsToProject(group.map((g) => g.id), drop.projectId);
     } else if (drop.kind === "section") {
+      if (drop.section === "scheduled") {
+        askSchedule({ ids: group.map((g) => g.id) });
+        return;
+      }
       // The top-level ones dropped on 待办 go first among the items to do, in
       // their order: before the first one not dragged. One that is first
       // already, dragged alone, stays.
@@ -886,14 +895,24 @@ export function Queue() {
   const projectId = useAtlas((s) => s.projectId);
   useFlip(viewport, `${projectId}|${typeFilter}|${moduleFilter}|${statusFilter}`);
 
-  const { doing, todo, done } = useMemo(
+  const { doing, scheduled, todo, done } = useMemo(
     () => layoutQueue({ items, typeFilter, moduleFilter, statusFilter, collapsed }),
     [items, typeFilter, moduleFilter, statusFilter, collapsed],
   );
+  const now = useNow();
+  const dueInScheduled = useMemo(
+    () => scheduled.reduce((n, t) => n + t.rows.filter((r) => isItemDue(r.item, now)).length, 0),
+    [scheduled, now],
+  );
   const dndTrees = useMemo(() => {
     const shown = (section: ItemStatus) => sectionShown({ statusFilter, sectionOpen }, section);
-    return [shown("doing") ? doing : [], shown("todo") ? todo : [], shown("done") ? done.slice(0, doneLimit) : []];
-  }, [doing, todo, done, doneLimit, statusFilter, sectionOpen]);
+    return [
+      shown("doing") ? doing : [],
+      shown("scheduled") ? scheduled : [],
+      shown("todo") ? todo : [],
+      shown("done") ? done.slice(0, doneLimit) : [],
+    ];
+  }, [doing, scheduled, todo, done, doneLimit, statusFilter, sectionOpen]);
   const moduleNames = useMemo(() => new Map(modules.map((m) => [m.id, m.name])), [modules]);
   // Rows keep room for the arrows that open and close children once any item has some.
   const nested = useMemo(() => items.some((i) => i.parentId !== 0), [items]);
@@ -951,7 +970,7 @@ export function Queue() {
   };
 
   const filtered = typeFilter !== "all" || moduleFilter !== "all" || statusFilter !== "all";
-  const nothing = doing.length + todo.length + done.length === 0;
+  const nothing = doing.length + scheduled.length + todo.length + done.length === 0;
   // With all statuses shown, each section opens and closes; filtered to one, it stays open.
   const collapsible = statusFilter === "all";
   const has = (section: ItemStatus) => statusFilter === "all" || statusFilter === section;
@@ -972,6 +991,17 @@ export function Queue() {
             {has("doing") && (
               <QueueSection section="doing" count={countOf(doing)} collapsible={collapsible} empty={doing.length === 0}>
                 {rows(doing)}
+              </QueueSection>
+            )}
+            {has("scheduled") && (
+              <QueueSection
+                section="scheduled"
+                count={countOf(scheduled)}
+                dueCount={dueInScheduled}
+                collapsible={collapsible}
+                empty={scheduled.length === 0}
+              >
+                {rows(scheduled)}
               </QueueSection>
             )}
             {has("todo") && (
@@ -1012,6 +1042,7 @@ export function Queue() {
 /** Each section's title, and what dropping a row on it does. */
 const SECTION_INFO: Record<ItemStatus, { title: string; icon?: typeof Play; iconClass?: string; drop: string; dropTop?: string }> = {
   doing: { title: "进行中", icon: CircleDot, iconClass: "text-doing", drop: "开始进行" },
+  scheduled: { title: "定时", icon: Clock, iconClass: "text-scheduled", drop: "设为定时" },
   todo: { title: "待办", drop: "改为待办", dropTop: "移到待办最前" },
   done: { title: "已完成", icon: CircleCheck, iconClass: "text-done", drop: "标为完成" },
 };
@@ -1019,6 +1050,7 @@ const SECTION_INFO: Record<ItemStatus, { title: string; icon?: typeof Play; icon
 interface QueueSectionProps {
   section: ItemStatus;
   count: number;
+  dueCount?: number;
   /** Whether its title opens and closes it. */
   collapsible: boolean;
   /** No tree is in it. An empty 已完成 shows only while a row is dragged, as a place to drop it. */
@@ -1030,13 +1062,14 @@ interface QueueSectionProps {
  * A section of the queue, its title on top. Dropping a row on any of it
  * that is not another row gives the row its status.
  */
-function QueueSection({ section, count, collapsible, empty, children }: QueueSectionProps) {
+function QueueSection({ section, count, dueCount = 0, collapsible, empty, children }: QueueSectionProps) {
   const info = SECTION_INFO[section];
   const open = useAtlas((s) => sectionShown(s, section));
   const dragging = useDrag((s) => s.active !== null);
   const target = useDrag((s) => s.drop?.kind === "section" && s.drop.section === section);
   const changes = useDrag((s) => (s.drop?.kind === "section" && s.drop.section === section ? s.drop.count : 0));
   const toTop = useDrag((s) => section === "todo" && s.group.some((g) => g.parentId === 0));
+  if (empty && section === "scheduled") return null;
   if (empty && section === "done" && !dragging) return null;
   const Icon = info.icon;
   const title = (
@@ -1045,6 +1078,11 @@ function QueueSection({ section, count, collapsible, empty, children }: QueueSec
       {Icon && <Icon className={cn("size-3.5", info.iconClass)} />}
       {info.title}
       <span className="meta-mono">{count}</span>
+      {dueCount > 0 && (
+        <span className="signal-chip [--chip:var(--scheduled)] ml-1 inline-flex h-4 items-center rounded-full px-1.5 text-[10px] font-medium">
+          {dueCount} 条已到点
+        </span>
+      )}
     </>
   );
   const head = "flex h-7 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-muted-foreground";
@@ -1075,7 +1113,8 @@ function QueueSection({ section, count, collapsible, empty, children }: QueueSec
             {changes > 1 && <span className="meta-mono ml-1 opacity-80">· {changes} 条</span>}
           </span>
         ) : (
-          !dragging && (
+          !dragging &&
+          section !== "scheduled" && (
             <IconButton
               label={`新增到「${info.title}」`}
               shortcut="快速记录"
@@ -1203,6 +1242,8 @@ const ItemRow = memo(function ItemRow({
   // The rows picked up, not those under them: where they were shows as an outline.
   const picked = useDrag((s) => s.group.some((g) => g.id === item.id));
   const isDone = item.status === "done";
+  const now = useNow();
+  const due = isItemDue(item, now);
   // Renamed after a double click, or after Enter asked for it.
   const [renamingHere, setRenaming] = useState(false);
   const renameAsked = useRenameAsk((s) => s.id === item.id);
@@ -1237,7 +1278,7 @@ const ItemRow = memo(function ItemRow({
           style={{ paddingLeft: left }}
           className={cn(
             "signal-row group relative flex h-9 items-center gap-2 rounded-md pr-2 transition-[background-color,opacity,box-shadow,border-radius] duration-100",
-            selected ? "bg-accent" : "hover:bg-accent/50",
+            selected ? "bg-accent" : due ? "bg-scheduled/[0.06] hover:bg-scheduled/[0.11]" : "hover:bg-accent/50",
             joinTop && "rounded-t-none",
             joinBottom && "rounded-b-none",
             // Among several, the one the keys act from has a thin line.
@@ -1461,6 +1502,9 @@ function LinkMark({ item, link, from }: { item: Item; link: string; from: string
 
 function RowTime({ item }: { item: Item }) {
   const now = useNow();
+  if (item.status === "scheduled" && item.scheduledAt) {
+    return <ScheduledChip item={item} now={now} />;
+  }
   let text = "";
   if (item.status === "doing" && item.startedAt) {
     const e = elapsed(item.startedAt, now);
@@ -1472,9 +1516,11 @@ function RowTime({ item }: { item: Item }) {
   return <span className="meta-mono shrink-0 text-muted-foreground">{text}</span>;
 }
 
-/** The row's buttons: to do starts or finishes, doing only finishes; both copy. */
+/** The row's buttons: to do/scheduled starts or finishes, due scheduled also snoozes; doing finishes; all copy. */
 function RowActions({ item, shown }: { item: Item; shown: boolean }) {
-  const todo = item.status === "todo";
+  const now = useNow();
+  const canStart = item.status === "todo" || item.status === "scheduled";
+  const due = isItemDue(item, now);
   return (
     <div
       className={cn(
@@ -1483,7 +1529,7 @@ function RowActions({ item, shown }: { item: Item; shown: boolean }) {
       )}
       onPointerDown={(e) => e.stopPropagation()}
     >
-      {todo && (
+      {canStart && (
         <IconButton
           label="开始进行"
           shortcut="S"
@@ -1495,6 +1541,17 @@ function RowActions({ item, shown }: { item: Item; shown: boolean }) {
         >
           <Play />
         </IconButton>
+      )}
+      {due && (
+        <SnoozeMenu itemId={item.id}>
+          <IconButton
+            label="稍后提醒"
+            size="icon-xs"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <AlarmClock />
+          </IconButton>
+        </SnoozeMenu>
       )}
       <IconButton
         label="标为完成"
@@ -1539,6 +1596,12 @@ export function statusActions(item: Item): StatusAction[] {
         { label: "开始进行", status: "doing", icon: Play, shortcut: "S" },
         { label: "标为完成", status: "done", icon: CircleCheck, shortcut: "D" },
       ];
+    case "scheduled":
+      return [
+        { label: "开始进行", status: "doing", icon: Play, shortcut: "S" },
+        { label: "标为完成", status: "done", icon: CircleCheck, shortcut: "D" },
+        { label: "取消定时（退回待办）", status: "todo", icon: Pause, shortcut: "" },
+      ];
     case "doing":
       return [
         { label: "标为完成", status: "done", icon: CircleCheck, shortcut: "D" },
@@ -1563,6 +1626,7 @@ function ItemMenuItems({ item }: { item: Item }) {
   const modules = useAtlas((s) => s.modules);
   const others = projects.filter((p) => p.id !== item.projectId);
   const linked = useLinkSource(item.id) !== null;
+  const scheduled = item.status === "scheduled" && item.scheduledAt > 0;
   return (
     <>
       {statusActions(item).map((a) => (
@@ -1572,6 +1636,25 @@ function ItemMenuItems({ item }: { item: Item }) {
           {a.shortcut && <ContextMenuShortcut>{a.shortcut}</ContextMenuShortcut>}
         </ContextMenuItem>
       ))}
+      <ContextMenuItem onSelect={() => askSchedule({ ids: [item.id], currentAt: item.scheduledAt })}>
+        <Clock />
+        {scheduled ? "修改定时…" : "设置定时…"}
+      </ContextMenuItem>
+      {scheduled && (
+        <ContextMenuSub>
+          <ContextMenuSubTrigger>
+            <AlarmClock />
+            稍后提醒
+          </ContextMenuSubTrigger>
+          <ContextMenuSubContent className="w-40">
+            {snoozePresets().map((opt) => (
+              <ContextMenuItem key={opt.label} onSelect={() => void snoozeItem(item.id, opt.at)}>
+                {opt.label}
+              </ContextMenuItem>
+            ))}
+          </ContextMenuSubContent>
+        </ContextMenuSub>
+      )}
       <ContextMenuSeparator />
       <ContextMenuItem onSelect={() => void copyItem(item.id)}>
         <Copy />
@@ -1679,6 +1762,10 @@ function SelectionMenuItems() {
           {all("doing") && <ContextMenuShortcut>S</ContextMenuShortcut>}
         </ContextMenuItem>
       )}
+      <ContextMenuItem onSelect={() => askSchedule({ ids })}>
+        <Clock />
+        设置定时…
+      </ContextMenuItem>
       <ContextMenuSeparator />
       <ContextMenuItem onSelect={() => void copyItems(ids)}>
         <Copy />

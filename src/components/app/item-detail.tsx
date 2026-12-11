@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import {
+  AlarmClock,
   AppWindow,
   ArrowLeftToLine,
   ArrowRightFromLine,
   ArrowRightLeft,
+  BellRing,
   ChevronRight,
   CircleDashed,
   Clock,
@@ -16,6 +18,7 @@ import {
   Maximize2,
   NotebookPen,
   Pencil,
+  Play,
   Plus,
   Shapes,
   X,
@@ -28,7 +31,7 @@ import { isComposing } from "@/lib/keys";
 import { statusInfo, STATUSES, TYPES, UNSORTED } from "@/lib/labels";
 import { stageFaded } from "@/lib/project-sort";
 import { Glide, useChangedOnce, useEntrance } from "@/lib/motion";
-import { duration, formatTime, fullTime, useNow } from "@/lib/time";
+import { duration, formatScheduled, formatTime, fullTime, isItemDue, scheduledBadge, useNow } from "@/lib/time";
 import { ancestors, buildForest } from "@/lib/tree";
 import { cn } from "@/lib/utils";
 import { MarkdownEditor } from "@/components/editor/markdown-editor";
@@ -51,6 +54,7 @@ import {
   moveItemToProject,
   openDeeplink,
   openLink,
+  scheduleItem,
   select,
   setItemDeeplink,
   setItemModule,
@@ -58,10 +62,12 @@ import {
   setItemStatus,
   setItemTitle,
   setItemType,
+  unscheduleItem,
   useAtlas,
   useLinkSource,
   useOrgProjects,
 } from "@/state/atlas";
+import { askSchedule } from "@/state/dialogs";
 import { openImmersive, useImmersive } from "@/state/immersive";
 import { rememberSession, sessionLabel, useSessionLook } from "@/state/sessions";
 import { AgentIcon } from "./agent-icon";
@@ -71,6 +77,7 @@ import { ModuleIcon } from "./entity-icon";
 import { IconButton } from "./icon-button";
 import { TypeChip } from "./item-marks";
 import { confirmDeleteItem } from "./queue";
+import { SchedulePopover, SnoozeMenu } from "./schedule-popover";
 import { SelectionDetail } from "./selection-detail";
 import { SessionPicker } from "./session-picker";
 
@@ -145,34 +152,46 @@ function Detail({ item }: { item: Item }) {
             </IconButton>
           </div>
         </div>
-        <dl className="grid grid-cols-[3.75rem_minmax(0,1fr)] items-center gap-x-2 gap-y-1 pb-1">
-          <Prop label="状态" icon={CircleDashed}>
-            <StatusSegments item={item} />
-          </Prop>
-          <Prop label="类型" icon={Shapes}>
-            <TypePicker value={item.type} onPick={(type) => void setItemType(item.id, type)} />
-          </Prop>
-          <Prop label="模块" icon={Folder}>
-            <ModuleSelect item={item} />
-          </Prop>
-          <Prop label="链接" icon={Link2}>
-            <LinkField item={item} />
-          </Prop>
-          <Prop label="前置" icon={ArrowLeftToLine} top>
-            <DepField item={item} side="before" />
-          </Prop>
-          <Prop label="后续" icon={ArrowRightFromLine} top>
-            <DepField item={item} side="after" />
-          </Prop>
-          <Prop label="时间" icon={Clock} top>
-            <Timeline item={item} />
-          </Prop>
-        </dl>
+        {/* By use: where it stands and when, what kind it is, and what it is tied to. */}
+        <div className="flex flex-col gap-2 pb-1">
+          <dl aria-label="进度" className={PROPS_GRID}>
+            <Prop label="状态" icon={CircleDashed}>
+              <StatusSegments item={item} />
+            </Prop>
+            <Prop label="时间" icon={Clock} top>
+              <Timeline item={item} />
+            </Prop>
+          </dl>
+          <div aria-hidden className="h-px bg-border/60" />
+          <dl aria-label="归类" className={PROPS_GRID}>
+            <Prop label="类型" icon={Shapes}>
+              <TypePicker value={item.type} onPick={(type) => void setItemType(item.id, type)} />
+            </Prop>
+            <Prop label="模块" icon={Folder}>
+              <ModuleSelect item={item} />
+            </Prop>
+          </dl>
+          <div aria-hidden className="h-px bg-border/60" />
+          <dl aria-label="关联" className={PROPS_GRID}>
+            <Prop label="链接" icon={Link2}>
+              <LinkField item={item} />
+            </Prop>
+            <Prop label="前置" icon={ArrowLeftToLine} top>
+              <DepField item={item} side="before" />
+            </Prop>
+            <Prop label="后续" icon={ArrowRightFromLine} top>
+              <DepField item={item} side="after" />
+            </Prop>
+          </dl>
+        </div>
         <NoteField item={item} />
       </Scroller>
     </div>
   );
 }
+
+/** The two columns of a group of properties: names on the left, values on the right. */
+const PROPS_GRID = "grid grid-cols-[3.75rem_minmax(0,1fr)] items-center gap-x-2 gap-y-1";
 
 /** One row of the properties: its name, faint, on the left; its value on the right. */
 export function Prop({ label, icon: Icon, top, children }: { label: string; icon: LucideIcon; top?: boolean; children: ReactNode }) {
@@ -214,13 +233,25 @@ function ParentPath({ item }: { item: Item }) {
 /** The signal color each status fills its segment with. */
 export const STATUS_CHIP: Record<ItemStatus, string> = {
   todo: "[--chip:var(--muted-foreground)]",
+  scheduled: "[--chip:var(--scheduled)]",
   doing: "[--chip:var(--doing)]",
   done: "[--chip:var(--done)]",
 };
 
-/** The item's status as three segments, 待办 | 进行中 | 完成: a click picks one. */
+/** The item's status as four segments, 待办 | 定时 | 进行中 | 完成: picking 定时 opens the time picker. */
 function StatusSegments({ item }: { item: Item }) {
-  return <StatusPicker value={item.status} onPick={(status) => void setItemStatus(item.id, status)} />;
+  return (
+    <StatusPicker
+      value={item.status}
+      onPick={(status) => {
+        if (status === "scheduled") {
+          askSchedule({ ids: [item.id], currentAt: item.scheduledAt });
+        } else {
+          void setItemStatus(item.id, status);
+        }
+      }}
+    />
+  );
 }
 
 /** Three segments, 待办 | 进行中 | 完成, value lit, none for a mix: a click on another picks it. */
@@ -279,6 +310,7 @@ export function Segments<T extends string>({
  * When the item was made, started and done, as a small timeline: each step
  * with how long it took since the one before, and how long it has been
  * going while it is in progress. A time shows in full under the pointer.
+ * The schedule is its last step, set and changed right there.
  */
 function Timeline({ item }: { item: Item }) {
   const now = useNow();
@@ -294,12 +326,14 @@ function Timeline({ item }: { item: Item }) {
   } else if (item.status === "doing" && item.startedAt) {
     steps.push({ label: "现在", at: 0, icon: CircleDashed, text: "text-doing", note: `已进行 ${duration(item.startedAt, now)}` });
   }
+  const scheduled = item.status === "scheduled" && item.scheduledAt > 0;
+  const schedulable = item.status !== "done";
 
   return (
     <ol aria-label="时间" className="flex flex-col text-xs">
       {steps.map((s, i) => (
         <li key={s.label} className="relative flex h-7 items-center gap-2 px-1.5">
-          {i < steps.length - 1 && <span aria-hidden className="absolute top-[22px] left-[12.5px] h-3 w-px bg-border" />}
+          {(i < steps.length - 1 || schedulable) && <Connector />}
           <s.icon className={cn("size-3.5 shrink-0", s.text)} />
           <span className="shrink-0 text-muted-foreground">{s.label}</span>
           {s.at > 0 && (
@@ -315,7 +349,85 @@ function Timeline({ item }: { item: Item }) {
           {s.note && <span className="ml-auto min-w-0 truncate text-muted-foreground">{s.note}</span>}
         </li>
       ))}
+      {scheduled ? <ScheduleStep item={item} now={now} /> : schedulable && <AddScheduleStep item={item} />}
     </ol>
+  );
+}
+
+/** The short line from one step's icon down to the next. */
+function Connector() {
+  return <span aria-hidden className="absolute top-[22px] left-[12.5px] h-3 w-px bg-border" />;
+}
+
+/** The schedule as the timeline's last step: the time opens the picker; due, it offers 开始 and 稍后. */
+function ScheduleStep({ item, now }: { item: Item; now: number }) {
+  const due = isItemDue(item, now);
+  const target = formatScheduled(item.scheduledAt, now);
+  const badge = scheduledBadge(item.scheduledAt, now).label;
+  return (
+    <li className="relative flex h-7 items-center gap-2 px-1.5">
+      {due ? <BellRing className="size-3.5 shrink-0 text-scheduled" /> : <Clock className="size-3.5 shrink-0 text-scheduled" />}
+      <span className="shrink-0 text-muted-foreground">定时</span>
+      <SchedulePopover value={item.scheduledAt} onPick={(at) => void scheduleItem(item.id, at)} onClear={() => void unscheduleItem(item.id)}>
+        <button
+          type="button"
+          title={`${fullTime(item.scheduledAt)}，点击修改`}
+          className={cn(
+            "meta-mono -mx-1 inline-flex h-6 shrink-0 items-center rounded-md px-1 transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
+            due ? "signal-chip [--chip:var(--scheduled)] font-medium hover:opacity-90" : "text-foreground/90 hover:bg-muted",
+          )}
+        >
+          {target}
+        </button>
+      </SchedulePopover>
+      <span className="ml-auto flex min-w-0 items-center gap-1">
+        {due ? (
+          <>
+            <Button size="sm" className="h-6 px-2 text-xs" onClick={() => void setItemStatus(item.id, "doing")}>
+              <Play className="size-3" />
+              开始
+            </Button>
+            <SnoozeMenu itemId={item.id} align="end">
+              <Button variant="outline" size="sm" className="h-6 px-2 text-xs">
+                稍后
+              </Button>
+            </SnoozeMenu>
+          </>
+        ) : (
+          badge !== target && <span className="min-w-0 truncate text-muted-foreground">{badge}</span>
+        )}
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              aria-label="取消定时"
+              onClick={() => void unscheduleItem(item.id)}
+              className="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              <X className="size-3.5" />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>取消定时，退回待办</TooltipContent>
+        </Tooltip>
+      </span>
+    </li>
+  );
+}
+
+/** A faint last step on an unfinished item's timeline that opens the schedule picker. */
+function AddScheduleStep({ item }: { item: Item }) {
+  return (
+    <li className="relative flex h-7 items-center gap-2 px-1.5">
+      <AlarmClock className="size-3.5 shrink-0 text-muted-foreground/70" />
+      <SchedulePopover value={0} onPick={(at) => void scheduleItem(item.id, at)}>
+        <button
+          type="button"
+          className="-mx-1 inline-flex h-6 items-center rounded-md px-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+        >
+          设置定时
+        </button>
+      </SchedulePopover>
+    </li>
   );
 }
 

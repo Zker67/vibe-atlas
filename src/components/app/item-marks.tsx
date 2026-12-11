@@ -1,6 +1,8 @@
+import { BellRing } from "lucide-react";
 import type { Item, ItemType } from "@/mygo";
 import { cn } from "@/lib/utils";
 import { statusInfo, typeInfo } from "@/lib/labels";
+import { isItemDue, useNow } from "@/lib/time";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 /** The icon of an item's kind, in its color. */
@@ -24,8 +26,10 @@ export function TypeChip({ type, className }: { type: ItemType; className?: stri
 
 /** The circle at the start of a row: a click marks the item done, or reopens it. */
 export function StatusButton({ item, onToggle }: { item: Item; onToggle(): void }) {
+  const now = useNow();
   const info = statusInfo(item.status);
-  const Icon = info.icon;
+  const due = isItemDue(item, now);
+  const Icon = due ? BellRing : info.icon;
   const label = item.status === "done" ? "重新打开" : "标为完成";
   return (
     <Tooltip>
@@ -44,7 +48,7 @@ export function StatusButton({ item, onToggle }: { item: Item; onToggle(): void 
             item.status === "todo" && "hover:text-done",
           )}
         >
-          <Icon className={cn("size-4", item.status === "doing" && "animate-pulse")} />
+          <Icon className={cn("size-4", (item.status === "doing" || due) && "animate-pulse")} />
         </button>
       </TooltipTrigger>
       <TooltipContent>

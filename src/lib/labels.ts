@@ -5,6 +5,7 @@ import {
   CircleDot,
   CirclePause,
   Circle,
+  Clock,
   FlaskConical,
   Hammer,
   Lightbulb,
@@ -51,6 +52,7 @@ export interface StatusInfo {
 
 export const STATUSES: StatusInfo[] = [
   { value: "todo", label: "待办", icon: Circle, text: "text-muted-foreground" },
+  { value: "scheduled", label: "定时", icon: Clock, text: "text-scheduled" },
   { value: "doing", label: "进行中", icon: CircleDot, text: "text-doing" },
   { value: "done", label: "完成", icon: CircleCheck, text: "text-done" },
 ];

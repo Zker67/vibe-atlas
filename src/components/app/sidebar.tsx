@@ -2,6 +2,7 @@ import {
   Archive,
   ArrowRightLeft,
   ArrowUpDown,
+  BellRing,
   BookOpen,
   Boxes,
   ChevronDown,
@@ -53,6 +54,7 @@ import {
   moveModule,
   moveProject,
   moveProjectToOrg,
+  openBoardScheduled,
   openProject,
   renameModule,
   renameProject,
@@ -82,7 +84,7 @@ export function newModule() {
 }
 
 export function confirmDeleteProject(project: Project) {
-  const total = project.counts.todo + project.counts.doing + project.counts.done;
+  const total = project.counts.todo + project.counts.doing + project.counts.scheduled + project.counts.done;
   askConfirm({
     title: `删除项目「${project.name}」？`,
     description: total > 0 ? `它的模块和 ${total} 条改进点会一起删除，无法恢复。` : "它的模块会一起删除，无法恢复。",
@@ -214,6 +216,8 @@ interface RowProps {
   onClick(): void;
   /** Shown before the count: the project has something doing. */
   doing?: boolean;
+  /** How many scheduled items in this row are due now. */
+  due?: number;
   /** In the rail, said after the name as the pointer rests on the row: a project's stage. */
   tipNote?: string;
   /** A project set aside or finished: its name greyed until pointed at or picked. */
@@ -235,7 +239,7 @@ const SIDEBAR_GLIDE = { className: "bg-sidebar-accent in-[.dragging-rows]:invisi
 /** The classes of a row's icon. */
 const rowIcon = (active: boolean) => cn("size-4 shrink-0", active ? "text-foreground" : "text-muted-foreground");
 
-function Row({ icon: Icon, iconNode, label, count, active, onClick, doing, tipNote, faded, flip, onDoubleClick, editor, dropModule, dropProject }: RowProps) {
+function Row({ icon: Icon, iconNode, label, count, active, onClick, doing, due = 0, tipNote, faded, flip, onDoubleClick, editor, dropModule, dropProject }: RowProps) {
   const collapsed = useSidebar((s) => s.collapsed);
   const Tag = editor ? "div" : "button";
   const moduleOver = useModuleDropOver(dropModule ?? -1);
@@ -252,6 +256,7 @@ function Row({ icon: Icon, iconNode, label, count, active, onClick, doing, tipNo
           <>
             {label}
             {tipNote && <span className="opacity-60">{tipNote}</span>}
+            {due > 0 && <span className="text-scheduled">{due} 条已到点</span>}
             {count !== undefined && count > 0 && tipMeta(count)}
           </>
         }
@@ -272,7 +277,14 @@ function Row({ icon: Icon, iconNode, label, count, active, onClick, doing, tipNo
         >
           <span className="relative flex">
             {icon}
-            {doing && <span className="signal-dot absolute -top-0.5 -right-1 size-1.5 rounded-full" aria-label="有进行中的改进点" />}
+            {due > 0 ? (
+              <span
+                className="absolute -top-0.5 -right-1 size-2 rounded-full bg-scheduled ring-1 ring-sidebar"
+                aria-label={`${due} 条定时已到点`}
+              />
+            ) : (
+              doing && <span className="signal-dot absolute -top-0.5 -right-1 size-1.5 rounded-full" aria-label="有进行中的改进点" />
+            )}
           </span>
         </button>
       </RailTip>
@@ -297,6 +309,16 @@ function Row({ icon: Icon, iconNode, label, count, active, onClick, doing, tipNo
     >
       {icon}
       {editor ?? <span className="min-w-0 flex-1 truncate">{label}</span>}
+      {due > 0 && (
+        <span
+          title={`${due} 条定时已到点`}
+          aria-label={`${due} 条定时已到点`}
+          className="signal-chip [--chip:var(--scheduled)] inline-flex h-4 shrink-0 items-center gap-0.5 rounded-full px-1 text-[10px] font-medium"
+        >
+          <BellRing className="size-2.5" />
+          <span className="meta-mono">{due}</span>
+        </span>
+      )}
       {doing && <span className="signal-dot size-1.5 shrink-0 rounded-full" aria-label="有进行中的改进点" />}
       {dropOver > 0 ? (
         <span className="flex h-5 shrink-0 items-center gap-1 rounded-full bg-primary px-2 text-xs font-medium text-primary-foreground shadow-md animate-in fade-in-0 zoom-in-90 duration-150">
@@ -322,6 +344,7 @@ function Row({ icon: Icon, iconNode, label, count, active, onClick, doing, tipNo
  */
 function Projects() {
   const all = useOrgProjects();
+  const dueItems = useAtlas((s) => s.dueItems);
   const board = useAtlas((s) => s.view === "projects");
   // On 全部项目, its row is the one picked.
   const projectId = useAtlas((s) => (s.view === "projects" ? 0 : s.projectId));
@@ -338,6 +361,12 @@ function Projects() {
   const going = projects.filter((p) => p.stage !== "finished");
   const finished = projects.filter((p) => p.stage === "finished");
   const finishedShown = finishedOpen ? finished : finished.filter((p) => p.id === openId);
+  const dueByProject = new Map<number, number>();
+  let orgDue = 0;
+  for (const d of dueItems) {
+    dueByProject.set(d.item.projectId, (dueByProject.get(d.item.projectId) ?? 0) + 1);
+    if (d.orgId === orgId) orgDue++;
+  }
   return (
     <section className="flex min-h-0 flex-col">
       {/* Always in sight, whatever the list holds; useModulesFit counts it with the header. */}
@@ -348,11 +377,12 @@ function Projects() {
             icon={LayoutGrid}
             label="全部项目"
             count={going.length}
+            due={orgDue}
             active={board}
-            onClick={() => setView(board ? "queue" : "projects")}
+            onClick={() => (board ? setView("queue") : orgDue > 0 ? openBoardScheduled() : setView("projects"))}
           />
         )}
-        {chores && <ChoresRow project={chores} active={chores.id === projectId} />}
+        {chores && <ChoresRow project={chores} active={chores.id === projectId} due={dueByProject.get(chores.id) ?? 0} />}
       </div>
       <SectionHeader title="项目" addLabel="新建项目" onAdd={newProject} tools={<ProjectSortMenu sort={sort} />} />
       <Scroller ref={viewport} viewportClassName="relative flex-initial px-2 pb-2">
@@ -369,13 +399,13 @@ function Projects() {
         )}
         <SortableList ids={going.map((p) => p.id)} onMove={(id, overId) => moveProject(id, overId)}>
           {going.map((p) => (
-            <ProjectRow key={p.id} project={p} active={p.id === projectId} flip={!custom} />
+            <ProjectRow key={p.id} project={p} active={p.id === projectId} flip={!custom} due={dueByProject.get(p.id) ?? 0} />
           ))}
         </SortableList>
         {finished.length > 0 && <FinishedHeader count={finished.length} open={finishedOpen} />}
         <SortableList ids={finishedShown.map((p) => p.id)} onMove={(id, overId) => moveProject(id, overId)}>
           {finishedShown.map((p) => (
-            <ProjectRow key={p.id} project={p} active={p.id === projectId} flip={!custom} />
+            <ProjectRow key={p.id} project={p} active={p.id === projectId} flip={!custom} due={dueByProject.get(p.id) ?? 0} />
           ))}
         </SortableList>
       </Scroller>
@@ -452,7 +482,7 @@ function FinishedHeader({ count, open }: { count: number; open: boolean }) {
  * greys out until pointed at. With flip, it slides to where the order
  * moves it.
  */
-function ProjectRow({ project: p, active, flip }: { project: Project; active: boolean; flip: boolean }) {
+function ProjectRow({ project: p, active, flip, due }: { project: Project; active: boolean; flip: boolean; due: number }) {
   const [renaming, setRenaming] = useState(false);
   // In the rail a click on the icon opens the project; the picker is in 编辑项目.
   const collapsed = useSidebar((s) => s.collapsed);
@@ -477,8 +507,9 @@ function ProjectRow({ project: p, active, flip }: { project: Project; active: bo
                 </span>
               }
               label={p.name}
-              count={p.counts.todo + p.counts.doing}
+              count={p.counts.todo + p.counts.doing + p.counts.scheduled}
               doing={p.counts.doing > 0}
+              due={due}
               tipNote={stageInfo(p.stage).label}
               faded={faded}
               flip={flip ? `project-${p.id}` : undefined}
@@ -538,7 +569,7 @@ function ProjectRow({ project: p, active, flip }: { project: Project; active: bo
  * place, not dragged, with no stage; double-clicked to rename. Its menu
  * only edits its name and icon: it cannot be deleted or moved.
  */
-function ChoresRow({ project: p, active }: { project: Project; active: boolean }) {
+function ChoresRow({ project: p, active, due }: { project: Project; active: boolean; due: number }) {
   const [renaming, setRenaming] = useState(false);
   const collapsed = useSidebar((s) => s.collapsed);
   const iconClass = rowIcon(active);
@@ -550,8 +581,9 @@ function ChoresRow({ project: p, active }: { project: Project; active: boolean }
             icon={Wrench}
             iconNode={collapsed ? <ProjectIcon project={p} className={iconClass} /> : <ProjectIconSpot project={p} className={iconClass} />}
             label={p.name}
-            count={p.counts.todo + p.counts.doing}
+            count={p.counts.todo + p.counts.doing + p.counts.scheduled}
             doing={p.counts.doing > 0}
+            due={due}
             active={active}
             dropProject={p.id}
             onClick={() => openProject(p.id)}
@@ -643,7 +675,7 @@ function ModuleIconSpot({ module: m, active }: { module: Module; active: boolean
 }
 
 function confirmDeleteModule(m: Module) {
-  const total = m.counts.todo + m.counts.doing + m.counts.done;
+  const total = m.counts.todo + m.counts.doing + m.counts.scheduled + m.counts.done;
   askConfirm({
     title: `删除模块「${m.name}」？`,
     description: total > 0 ? `下面的 ${total} 条改进点不会删除，会变成「${UNSORTED}」。` : undefined,
@@ -784,7 +816,7 @@ function ModuleRow({ module: m, active, onClick }: { module: Module; active: boo
               icon={Boxes}
               iconNode={collapsed ? <ModuleIcon module={m} className={rowIcon(active)} /> : <ModuleIconSpot module={m} active={active} />}
               label={m.name}
-              count={m.counts.todo + m.counts.doing}
+              count={m.counts.todo + m.counts.doing + m.counts.scheduled}
               doing={m.counts.doing > 0}
               active={active}
               onClick={onClick}

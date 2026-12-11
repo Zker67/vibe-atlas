@@ -231,14 +231,15 @@ function CaptureSection() {
 
 const STATUS_HINTS: Record<string, string> = {
   todo: "还没开始，拖动排序",
+  scheduled: "设了开启时间，到点提醒",
   doing: "正在做，按开始的先后排",
   done: "做完了，默认收起",
 };
 
 function QueueSection() {
   return (
-    <Section id="queue" lead="每个项目一个队列，改进点按状态分成三组。">
-      <div className="grid grid-cols-3 gap-2.5">
+    <Section id="queue" lead="每个项目一个队列，改进点按状态分组展示。">
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
         {STATUSES.map((s) => (
           <div key={s.value} className="flex flex-col gap-1.5 rounded-lg bg-card p-3 ring-1 ring-foreground/[0.07]">
             <span className={cn("flex items-center gap-1.5 font-medium", s.text)}>
@@ -407,8 +408,8 @@ function DetailSection() {
   return (
     <Section id="detail" lead="选中改进点后，右侧显示详情，修改会自动保存。">
       <div className="flex flex-col gap-2.5">
-        <Feature icon={Repeat} title="状态">
-          直接点选待办、进行中或完成；下方的时间线记下创建、开始、完成的时间和各段用时。
+        <Feature icon={Repeat} title="状态与定时">
+          直接点选待办、定时、进行中或完成；设为定时后到时间会发桌面通知并高亮提醒，不会自动进入进行中，支持稍后提醒；下方的时间线记下创建、定时、开始、完成的时间和各段用时。
         </Feature>
         <Feature icon={Link2} title="链接">
           可以关联 AI 对话、网页或本地文件，按 <K>O</K> 打开。子改进点没有自己的链接时沿用上级的，可以在设置中关闭。在设置里选一个会话来源（Claude Code、Codex 或 codeg）后，可以直接「选择会话」，会话链接显示成图标和会话名。
@@ -539,7 +540,7 @@ function OverviewSection() {
         点顶栏正中的「搜索或跳转…」，或在任何地方按 <Kbd>Ctrl+K</Kbd>，一处搜所有组织的项目、改进点（标题和备注）、组织和常用功能，<Kbd>Enter</Kbd> 直接打开或执行。可以打拼音或首字母，比如 qbxm 找到「全部项目」；输入 &gt; 只搜功能、# 只搜项目、@ 只搜组织。光标在备注里时 <Kbd>Ctrl+K</Kbd> 仍是插入链接。
       </Feature>
       <Feature icon={LayoutGrid} title="全部项目">
-        点侧栏最上面的「全部项目」，一页看当前组织的所有项目，从上到下三块：项目（各阶段有几个，下面是每个项目的卡片）、节奏（近 28 天每天完成多少）、改进点（进度和所有项目里进行中 / 待办 / 已完成的改进点，按项目分组，点一条跳到它的队列）。页头的「项目 / 节奏 / 改进点」直接跳到那一块。点一个阶段只看它，点待办 / 进行中 / 完成换下面的清单，点卡片打开项目，右键卡片改阶段；<Kbd>Esc</Kbd> 返回。
+        点侧栏最上面的「全部项目」，一页看当前组织的所有项目，从上到下三块：项目（各阶段有几个，下面是每个项目的卡片）、节奏（近 28 天每天完成多少）、改进点（进度和所有项目里进行中 / 定时 / 待办 / 已完成的改进点，按项目分组，点一条跳到它的队列）。页头的「项目 / 节奏 / 改进点」直接跳到那一块。点一个阶段只看它，点待办 / 定时 / 进行中 / 完成换下面的清单，点卡片打开项目，右键卡片改阶段；<Kbd>Esc</Kbd> 返回。
       </Feature>
       <Feature icon={Wrench} title="杂务">
         装个软件、试个技术这类不属于任何项目的事，记到侧栏「全部项目」下面的「杂务」里。每个组织有一个，用法和项目一样：队列、模块、子改进点、前置、快速记录都能用；没有阶段，也不绑文件夹，不能删除，可以改名、换图标。「全部项目」不把它算成项目，但它的改进点算进节奏和改进点清单。一件事做大了，右键「移到其他项目」搬过去；删除组织时，它的杂务并进「个人」的杂务。

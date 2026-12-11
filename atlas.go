@@ -53,6 +53,23 @@ var SettingsChanged = mygo.NewEvent[Settings]("settingsChanged")
 // CaptureShown is sent to the quick capture panel each time it shows.
 var CaptureShown = mygo.NewEvent[CaptureState]("captureShown")
 
+// ItemsDue is broadcast to every window when one or more scheduled items
+// reach their scheduled time.
+var ItemsDue = mygo.NewEvent[[]store.DueItem]("itemsDue")
+
+// FocusTarget tells the main window what to navigate to when the user clicks
+// a desktop notification.
+type FocusTarget struct {
+	OrgID          int64 `json:"orgId"`
+	ProjectID      int64 `json:"projectId"`
+	ItemID         int64 `json:"itemId"`
+	BoardScheduled bool  `json:"boardScheduled"`
+}
+
+// FocusDue is sent to the main window when the user clicks a scheduled item
+// desktop notification.
+var FocusDue = mygo.NewEvent[FocusTarget]("focusDue")
+
 // CaptureState is how the quick capture panel starts.
 type CaptureState struct {
 	// OrgID is the organization open in the main window, whose projects
@@ -538,9 +555,76 @@ func (a *Atlas) SetItemDeeplink(id int64, link string) (store.Item, error) {
 	return a.editItem(func(db *store.Store) (store.Item, error) { return db.SetItemDeeplink(id, link) })
 }
 
-// SetItemStatus moves an item to to do, doing or done.
+// SetItemStatus moves an item to to do, doing, scheduled or done.
 func (a *Atlas) SetItemStatus(id int64, status store.ItemStatus) (store.Item, error) {
-	return a.editItem(func(db *store.Store) (store.Item, error) { return db.SetItemStatus(id, status) })
+	it, err := a.editItem(func(db *store.Store) (store.Item, error) { return db.SetItemStatus(id, status) })
+	if err == nil && status != store.StatusScheduled {
+		a.dismissNotifications(id)
+	}
+	return it, err
+}
+
+// ScheduleItem sets an item's status to scheduled for at (Unix milliseconds).
+func (a *Atlas) ScheduleItem(id, at int64) (store.Item, error) {
+	it, err := a.editItem(func(db *store.Store) (store.Item, error) { return db.ScheduleItem(id, at) })
+	if err == nil {
+		a.dismissNotifications(id)
+		a.wakeScheduler()
+	}
+	return it, err
+}
+
+// ScheduleItems sets each item in ids to scheduled for at (Unix milliseconds).
+func (a *Atlas) ScheduleItems(ids []int64, at int64) ([]store.Item, error) {
+	items, err := a.editItems(func(db *store.Store) ([]store.Item, error) { return db.ScheduleItems(ids, at) })
+	if err == nil {
+		a.dismissNotifications(ids...)
+		a.wakeScheduler()
+	}
+	return items, err
+}
+
+// SnoozeItem reschedules an item to a later time at (Unix milliseconds) and
+// clears its previous reminder mark.
+func (a *Atlas) SnoozeItem(id, at int64) (store.Item, error) {
+	it, err := a.editItem(func(db *store.Store) (store.Item, error) { return db.SnoozeItem(id, at) })
+	if err == nil {
+		a.dismissNotifications(id)
+		a.wakeScheduler()
+	}
+	return it, err
+}
+
+// UnscheduleItem clears an item's schedule and returns a scheduled item to
+// to do.
+func (a *Atlas) UnscheduleItem(id int64) (store.Item, error) {
+	it, err := a.editItem(func(db *store.Store) (store.Item, error) { return db.UnscheduleItem(id) })
+	if err == nil {
+		a.dismissNotifications(id)
+	}
+	return it, err
+}
+
+// DueItems returns every scheduled item across all organizations whose
+// scheduled time has arrived, soonest first.
+func (a *Atlas) DueItems() ([]store.DueItem, error) {
+	db, err := a.store()
+	if err != nil {
+		return nil, err
+	}
+	return db.DueItems()
+}
+
+func (a *Atlas) dismissNotifications(ids ...int64) {
+	if a.app != nil && a.app.sched != nil {
+		a.app.sched.dismiss(ids...)
+	}
+}
+
+func (a *Atlas) wakeScheduler() {
+	if a.app != nil && a.app.sched != nil {
+		a.app.sched.triggerCheck()
+	}
 }
 
 // ReopenItem takes a done item back to the status it had before: doing,
@@ -644,6 +728,7 @@ func (a *Atlas) DeleteItem(id int64) error {
 	if err := db.DeleteItem(id); err != nil {
 		return err
 	}
+	a.dismissNotifications(id)
 	a.changed(it.ProjectID)
 	return nil
 }
@@ -711,6 +796,7 @@ func (a *Atlas) DeleteItems(ids []int64) error {
 	if err := db.DeleteItems(ids); err != nil {
 		return err
 	}
+	a.dismissNotifications(ids...)
 	a.changedAll(from)
 	return nil
 }
@@ -734,6 +820,7 @@ func (a *Atlas) TrashItems(ids []int64) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
+	a.dismissNotifications(ids...)
 	a.changedAll(from)
 	return batch, nil
 }

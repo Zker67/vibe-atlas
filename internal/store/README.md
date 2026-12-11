@@ -11,7 +11,8 @@ Vibe Atlas 的全部数据读写：一个 SQLite 文件，纯 Go 驱动 `modernc
 | `projects.go` | 项目：增删改、排序、绑定文件夹；新建时放进 `ProjectDraft.OrgID` 的组织；名称跨组织唯一，重名在别的组织时提示写出组织名；`Kind` 区分项目和组织的杂务（`KindChores`，默认名 `ChoresName`「杂务」）：杂务的名字只和本组织的项目比较，不能删除、切阶段、绑文件夹，排序时忽略；`AddProject` / `EditProject` 一次改名称、文件夹、图标和阶段（名称为空时用文件夹名；新建默认立项中，编辑时阶段为空不改），`SetProjectIcon`、`SetProjectDetectedIcon`、`SetProjectStage`（阶段变了才记时间并追加阶段历程）、`StageHistory` |
 | `modules.go` | 模块：增删改、排序、`SetModuleIcon`；删除时改进点变未分类 |
 | `icons.go` | 图标取值的校验（`checkIcon`、`checkDetected`） |
-| `items.go` | 改进点：新增（可带初始状态，进行中 / 完成时记下开始 / 完成时间）、修改各字段、状态切换和时间记录（父改进点完成时带着子孙完成、撤回时只撤回带着完成的）；子改进点的移动（`MoveItem`）、合并（`MergeItems`）、自动标题、子孙查询；移到其他项目（带子孙）、删除（子改进点上移）；多条一起改类型、改模块、移到其他项目、删除（`SetItemsType`、`SetItemsModule`、`MoveItemsToProject`、`DeleteItems`，一个事务，失败时整组不改） |
+| `items.go` | 改进点：新增（可带初始状态，进行中 / 完成时记下开始 / 完成时间，定时需带 `scheduledAt`）、修改各字段、状态切换和时间记录（父改进点完成时带着子孙完成并清定时、撤回时只撤回带着完成的）；子改进点的移动（`MoveItem`）、合并（`MergeItems`）、自动标题、子孙查询；移到其他项目（带子孙）、删除（子改进点上移）；多条一起改类型、改模块、移到其他项目、删除（`SetItemsType`、`SetItemsModule`、`MoveItemsToProject`、`DeleteItems`，一个事务，失败时整组不改） |
+| `schedule.go` | 定时提醒：`ScheduleItem`、`ScheduleItems`、`SnoozeItem`、`UnscheduleItem`、`DueItems`（全组织所有已到点条目）和 `ClaimDueItems`（事务内原子领取到期未提醒条目并写 `reminded_at`） |
 | `links.go` | deeplink 格式检查；本地路径和 `file:` 链接互转 |
 | `deps.go` | 前置：`Deps`、`AddDep`（同项目、非自身、非上下级、不绕圈，重复时原样返回）、`RemoveDep`；回收站存取前置用的 `depsOfIn`、`restoreDepsIn`（另一条也在回收站时转交给它的条目） |
 | `canvas.go` | 流程图上的位置：`Canvas`、`SetCanvas`（不属于这个项目的跳过）、`ClearCanvas` |
@@ -20,7 +21,7 @@ Vibe Atlas 的全部数据读写：一个 SQLite 文件，纯 Go 驱动 `modernc
 | `search.go` | 命令面板的搜索：`AllItems`（所有组织所有项目的改进点，不带备注）、`SearchNotes`（备注里每个词都出现的改进点，ASCII 不分大小写，按最近改动排，最多 30 条，带命中处前后的片段） |
 | `trash.go` | 回收站：`TrashItems`（移进回收站，子改进点上移，连同前置和流程图位置，返回批次号）、`RestoreTrash` / `RestoreBatch`（按删除的逆序放回原来的上级和位置，当时上移的子改进点放回它下面）、`PurgeTrash`、`EmptyTrash`、`PurgeTrashBefore`、`Trash`、`TrashCount`。新改进点的 id 由 `items.go` 的 `newItemID` 分配，跳过回收站里的 id |
 | `texts.go` | `TextsWith`：找出包含某段文字的备注（包括回收站里的）、项目说明和项目、模块、组织的图标（清理没人引用的图片和附件时用） |
-| `*_test.go` | 集成测试，每个测试用一个新的真实数据库文件；`tree_test.go` 测子改进点和版本 1 → 2 的升级，`carry_test.go` 测带着完成、撤回和版本 2 → 3 的升级，`batch_test.go` 测多条一起修改，`trash_test.go` 测回收站和版本 3 → 4 的升级，`icons_test.go` 测图标、从文件夹新建 / 编辑项目和版本 4 → 5 的升级，`deps_test.go` 测前置（建立与拒绝、回收站往返和转交、移到其他项目、总览「可以开始」）、流程图位置和版本 5 → 6 的升级，`orgs_test.go` 测组织（增改删、项目移到别的组织、跨组织重名的提示、删除时项目回到「个人」、组织图标算作图片引用）和版本 6 → 7 的升级，`chores_test.go` 测杂务（每个组织一个、名称规则、拒绝的操作、删除组织时合并进「个人」的杂务）和版本 10 → 11 的升级 |
+| `*_test.go` | 集成测试，每个测试用一个新的真实数据库文件；`tree_test.go` 测子改进点和版本 1 → 2 的升级，`carry_test.go` 测带着完成、撤回和版本 2 → 3 的升级，`batch_test.go` 测多条一起修改，`trash_test.go` 测回收站和版本 3 → 4 的升级，`icons_test.go` 测图标、从文件夹新建 / 编辑项目和版本 4 → 5 的升级，`deps_test.go` 测前置（建立与拒绝、回收站往返和转交、移到其他项目、总览「可以开始」）、流程图位置和版本 5 → 6 的升级，`orgs_test.go` 测组织（增改删、项目移到别的组织、跨组织重名的提示、删除时项目回到「个人」、组织图标算作图片引用）和版本 6 → 7 的升级，`chores_test.go` 测杂务（每个组织一个、名称规则、拒绝的操作、删除组织时合并进「个人」的杂务）和版本 10 → 11 的升级，`schedule_test.go` 测定时状态流转、原子领取与稍后提醒、回收站/父子联动和版本 11 → 12 的升级 |
 
 ## 约定
 

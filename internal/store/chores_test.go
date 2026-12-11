@@ -273,8 +273,8 @@ func TestOpenUpgradesVersion10(t *testing.T) {
 
 	s := must(Open(path))
 	defer s.Close()
-	if v := must(s.Version()); v != schemaVersion || schemaVersion != 11 {
-		t.Fatalf("version = %d, want 11", v)
+	if v := must(s.Version()); v != schemaVersion {
+		t.Fatalf("version = %d, want %d", v, schemaVersion)
 	}
 	if p := must(s.Project(1)); p.Name != "规则恐怖" || p.Description != "说明" || p.FolderPath != "C:/game" || p.Icon != "lucide:Gamepad2" ||
 		p.DetectedIcon != "image:a.png" || p.Kind != KindProject || p.Stage != StagePaused || p.StageAt != 3000 || p.Counts != (Counts{Todo: 1, Doing: 1}) {

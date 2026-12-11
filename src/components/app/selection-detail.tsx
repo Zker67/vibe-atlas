@@ -25,6 +25,7 @@ import {
   useAtlas,
   useOrgProjects,
 } from "@/state/atlas";
+import { askSchedule } from "@/state/dialogs";
 import { DeleteButton } from "./delete-button";
 import { IconButton } from "./icon-button";
 import { Prop, QUIET_TRIGGER, StatusPicker, TypePicker } from "./item-detail";
@@ -81,7 +82,13 @@ export function SelectionDetail() {
         <StatusMix items={chosen} />
         <dl className="grid grid-cols-[3.75rem_minmax(0,1fr)] items-center gap-x-2 gap-y-1">
           <Prop label="状态" icon={CircleDashed}>
-            <StatusPicker value={shared(chosen, (i) => i.status)} onPick={(status) => void setItemsStatus(ids, status)} />
+            <StatusPicker
+              value={shared(chosen, (i) => i.status)}
+              onPick={(status) => {
+                if (status === "scheduled") askSchedule({ ids });
+                else void setItemsStatus(ids, status);
+              }}
+            />
           </Prop>
           <Prop label="类型" icon={Shapes}>
             <TypePicker value={shared(chosen, (i) => i.type)} onPick={(type) => void setItemsType(ids, type)} />
@@ -113,6 +120,7 @@ function SelectionStack() {
 /** The fill of each status in the bar of StatusMix. */
 const BAR: Record<ItemStatus, string> = {
   todo: "bg-muted-foreground/45",
+  scheduled: "bg-scheduled",
   doing: "bg-doing",
   done: "bg-done",
 };

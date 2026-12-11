@@ -35,6 +35,8 @@ import { newProject, Sidebar } from "@/components/app/sidebar";
 import { TitleBar } from "@/components/app/title-bar";
 import { TrashView } from "@/components/app/trash";
 import { ProjectsBoard } from "@/components/app/projects-board";
+import { DueToast } from "@/components/app/due-toast";
+import { ScheduleDialog } from "@/components/app/schedule-popover";
 import { UpdateToast } from "@/components/app/update-toast";
 import { purgeHeld } from "@/lib/purge-key";
 import {
@@ -132,6 +134,7 @@ export function MainApp() {
       <ProjectDialog />
       <ModuleDialog />
       <OrgDialog />
+      <ScheduleDialog />
       <ConfirmDialog />
       <ImmersiveNote />
       <SettingsDialog />
@@ -145,6 +148,7 @@ export function MainApp() {
       {/* Bottom right: clear of the field that adds items. */}
       <Toaster position="bottom-right" />
       <UpdateToast />
+      <DueToast />
     </TooltipProvider>
   );
 }

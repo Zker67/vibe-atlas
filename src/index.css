@@ -18,6 +18,7 @@
     --color-bug: var(--bug);
     --color-feature: var(--feature);
     --color-doing: var(--doing);
+    --color-scheduled: var(--scheduled);
     --color-done: var(--done);
     --color-paused: var(--paused);
     --color-sidebar-ring: var(--sidebar-ring);
@@ -102,6 +103,7 @@
     --bug: oklch(0.58 0.2 25);
     --feature: oklch(0.55 0.18 295);
     --doing: oklch(0.68 0.16 65);
+    --scheduled: oklch(0.56 0.15 215);
     --done: oklch(0.6 0.14 155);
     --paused: oklch(0.56 0.05 55);
 
@@ -160,6 +162,7 @@
     --bug: oklch(0.7 0.17 25);
     --feature: oklch(0.72 0.15 295);
     --doing: oklch(0.78 0.15 75);
+    --scheduled: oklch(0.74 0.13 210);
     --done: oklch(0.72 0.14 155);
     --paused: oklch(0.7 0.05 60);
 

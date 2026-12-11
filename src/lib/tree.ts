@@ -122,6 +122,9 @@ interface Scan {
   /** How many of it and what is under it match. */
   matched: number;
   doing: boolean;
+  scheduled: boolean;
+  /** The earliest scheduledAt among matching scheduled items, or Infinity. */
+  scheduledAt: number;
   todo: boolean;
   /** The latest completion among the matching items done. */
   doneAt: number;
@@ -132,20 +135,24 @@ interface Scan {
 
 /**
  * Lays out the queue. Each tree goes to one section, by the items in it that
- * match: 进行中 when one is doing, else 待办 when one is to do, else 已完成.
- * An item shows when it or something under it matches; children show in
- * their order unless their parent is collapsed. Trees doing and to do are
- * in the user's order, done the latest first.
+ * match: 进行中 when one is doing, else 定时 when one is scheduled, else 待办
+ * when one is to do, else 已完成. An item shows when it or something under it
+ * matches; children show in their order unless their parent is collapsed.
+ * Trees doing and to do are in the user's order, scheduled soonest first,
+ * done the latest first.
  */
 export function queueTrees(forest: Forest, matches: (item: Item) => boolean, collapsed: ReadonlySet<number>): QueueTrees {
   const scans = new Map<number, Scan>();
   const scan = (n: TreeNode): Scan => {
     const it = n.item;
     const m = matches(it);
+    const isSched = m && it.status === "scheduled";
     const s: Scan = {
       shown: m,
       matched: m ? 1 : 0,
       doing: m && it.status === "doing",
+      scheduled: isSched,
+      scheduledAt: isSched && it.scheduledAt > 0 ? it.scheduledAt : Number.POSITIVE_INFINITY,
       todo: m && it.status === "todo",
       doneAt: m && it.status === "done" ? it.doneAt : 0,
       total: 0,
@@ -159,6 +166,8 @@ export function queueTrees(forest: Forest, matches: (item: Item) => boolean, col
       s.shown = true;
       s.matched += cs.matched;
       s.doing ||= cs.doing;
+      s.scheduled ||= cs.scheduled;
+      s.scheduledAt = Math.min(s.scheduledAt, cs.scheduledAt);
       s.todo ||= cs.todo;
       s.doneAt = Math.max(s.doneAt, cs.doneAt);
     }
@@ -166,7 +175,7 @@ export function queueTrees(forest: Forest, matches: (item: Item) => boolean, col
     return s;
   };
 
-  const out: QueueTrees = { doing: [], todo: [], done: [] };
+  const out: QueueTrees = { doing: [], scheduled: [], todo: [], done: [] };
   for (const root of forest.roots) {
     const s = scan(root);
     if (!s.shown) continue;
@@ -187,8 +196,14 @@ export function queueTrees(forest: Forest, matches: (item: Item) => boolean, col
       for (const c of n.children) if (scans.get(c.item.id)?.shown) walk(c, depth + 1);
     };
     walk(root, 0);
-    out[s.doing ? "doing" : s.todo ? "todo" : "done"].push({ root: root.item, rows, matched: s.matched });
+    out[s.doing ? "doing" : s.scheduled ? "scheduled" : s.todo ? "todo" : "done"].push({
+      root: root.item,
+      rows,
+      matched: s.matched,
+    });
   }
+  const scheduledAt = (t: TreeRows) => scans.get(t.root.id)!.scheduledAt;
+  out.scheduled.sort((a, b) => scheduledAt(a) - scheduledAt(b) || a.root.id - b.root.id);
   const doneAt = (t: TreeRows) => scans.get(t.root.id)!.doneAt;
   out.done.sort((a, b) => doneAt(b) - doneAt(a) || a.root.id - b.root.id);
   return out;
@@ -201,7 +216,7 @@ export function queueTrees(forest: Forest, matches: (item: Item) => boolean, col
 export function queueOrder(forest: Forest): Map<number, number> {
   const t = queueTrees(forest, () => true, new Set());
   const at = new Map<number, number>();
-  for (const tree of [...t.doing, ...t.todo, ...t.done]) for (const r of tree.rows) at.set(r.item.id, at.size);
+  for (const tree of [...t.doing, ...t.scheduled, ...t.todo, ...t.done]) for (const r of tree.rows) at.set(r.item.id, at.size);
   return at;
 }
 

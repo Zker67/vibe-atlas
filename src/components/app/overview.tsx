@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { Boxes, ChevronRight, CircleCheck, FileText, Flag, History, Inbox, Layers, Play, Timer, TrendingUp } from "lucide-react";
+import { Boxes, ChevronRight, CircleCheck, Clock, FileText, Flag, History, Inbox, Layers, Play, Timer, TrendingUp } from "lucide-react";
 import type { Counts, Item, ItemStatus, Overview as OverviewData, Project, StageStep } from "@/mygo";
 import { cn } from "@/lib/utils";
 import { useDebouncedSave } from "@/lib/debounce";
@@ -26,6 +26,7 @@ import {
 import { ModuleIcon } from "./entity-icon";
 import { STATUS_CHIP } from "./item-detail";
 import { TypeChip, TypeIcon } from "./item-marks";
+import { ScheduledChip } from "./schedule-popover";
 
 const HISTORY_PAGE = 100;
 
@@ -197,26 +198,30 @@ function StageHistory({ project, steps: kept }: { project: Project; steps: Stage
 }
 
 export function total(c: Counts): number {
-  return c.todo + c.doing + c.done;
+  return c.todo + c.doing + c.scheduled + c.done;
 }
 
 export function percent(n: number, all: number): number {
   return all ? Math.round((n / all) * 100) : 0;
 }
 
-/** 完成 9 · 进行中 2 · 待办 5, for the tooltips of the bars. */
+/** 完成 9 · 进行中 2 · 定时 1 · 待办 5, for the tooltips of the bars. */
 export function countsText(c: Counts): string {
-  return [`完成 ${c.done}`, `进行中 ${c.doing}`, `待办 ${c.todo}`].join(" · ");
+  const parts = [`完成 ${c.done}`, `进行中 ${c.doing}`];
+  if (c.scheduled > 0) parts.push(`定时 ${c.scheduled}`);
+  parts.push(`待办 ${c.todo}`);
+  return parts.join(" · ");
 }
 
 /**
- * How far a set of items is: done, then doing, over all of them. The
- * segments grow by their counts, with a thin gap between them.
+ * How far a set of items is: done, then doing, then scheduled, over all of
+ * them. The segments grow by their counts, with a thin gap between them.
  */
 export function ProgressBar({ counts, className }: { counts: Counts; className?: string }) {
   const segments = [
     { n: counts.done, className: "bg-done" },
     { n: counts.doing, className: "bg-doing" },
+    { n: counts.scheduled, className: "bg-scheduled" },
     { n: counts.todo, className: "bg-transparent" },
   ];
   return (
@@ -242,6 +247,7 @@ function ProgressRing({ counts }: { counts: Counts }) {
   const arc = (n: number) => Math.max(len(n) - (n < all ? 3 : 0), 0);
   const done = arc(counts.done);
   const doing = arc(counts.doing);
+  const scheduled = arc(counts.scheduled);
   return (
     <div className="relative size-28 shrink-0">
       <svg viewBox="0 0 100 100" className="size-full -rotate-90" aria-hidden>
@@ -271,6 +277,19 @@ function ProgressRing({ counts }: { counts: Counts }) {
             className="stroke-doing transition-[stroke-dasharray,stroke-dashoffset] duration-700 ease-out"
           />
         )}
+        {counts.scheduled > 0 && (
+          <circle
+            cx="50"
+            cy="50"
+            r={r}
+            fill="none"
+            strokeWidth="9"
+            strokeLinecap="round"
+            strokeDasharray={`${scheduled} ${c}`}
+            strokeDashoffset={-len(counts.done + counts.doing)}
+            className="stroke-scheduled transition-[stroke-dasharray,stroke-dashoffset] duration-700 ease-out"
+          />
+        )}
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
         <span className="text-2xl font-semibold tracking-tight tabular-nums">
@@ -287,7 +306,17 @@ function ProgressRing({ counts }: { counts: Counts }) {
  * The ring of a set of items beside how many are in each status. With
  * onPick, the statuses are tiles, value lit: a click on another picks it.
  */
-export function ProgressBody({ counts, value, onPick }: { counts: Counts; value?: ItemStatus; onPick?(status: ItemStatus): void }) {
+export function ProgressBody({
+  counts,
+  value,
+  dueCount = 0,
+  onPick,
+}: {
+  counts: Counts;
+  value?: ItemStatus;
+  dueCount?: number;
+  onPick?(status: ItemStatus): void;
+}) {
   const all = total(counts);
   return (
     <div className="flex items-center gap-6 px-5 pt-1 pb-5 max-sm:flex-col max-sm:items-stretch">
@@ -302,7 +331,10 @@ export function ProgressBody({ counts, value, onPick }: { counts: Counts; value?
       <div
         role={onPick ? "group" : undefined}
         aria-label={onPick ? "按状态看改进点" : undefined}
-        className={cn("grid min-w-0 flex-1 grid-cols-3", onPick ? "relative gap-2" : "divide-x divide-foreground/[0.07]")}
+        className={cn(
+          "grid min-w-0 flex-1 grid-cols-4 max-md:grid-cols-2",
+          onPick ? "relative gap-2" : "divide-x divide-foreground/[0.07] max-md:divide-x-0 max-md:gap-y-3",
+        )}
       >
         {onPick && <Glide className="signal-chip" />}
         {STATUSES.map((s) => {
@@ -313,6 +345,11 @@ export function ProgressBody({ counts, value, onPick }: { counts: Counts; value?
               <span className={cn("flex items-center gap-1.5 text-xs whitespace-nowrap", on ? "signal-text font-medium" : "text-muted-foreground")}>
                 <s.icon className={cn("size-3.5 shrink-0", s.text)} />
                 {s.label}
+                {s.value === "scheduled" && dueCount > 0 && (
+                  <span className="signal-chip [--chip:var(--scheduled)] ml-auto rounded-full px-1.5 py-px text-[10px] font-medium">
+                    {dueCount} 到点
+                  </span>
+                )}
               </span>
               <span className="text-3xl font-semibold tracking-tight tabular-nums">{n}</span>
               <span className="meta-mono whitespace-nowrap text-muted-foreground">占 {percent(n, all)}%</span>
@@ -320,7 +357,7 @@ export function ProgressBody({ counts, value, onPick }: { counts: Counts; value?
           );
           if (!onPick)
             return (
-              <div key={s.value} className="flex min-w-0 flex-col gap-1 px-5 first:pl-0 last:pr-0">
+              <div key={s.value} className="flex min-w-0 flex-col gap-1 px-4 first:pl-0 last:pr-0">
                 {body}
               </div>
             );
@@ -454,6 +491,22 @@ function Summary({ overview }: { overview: OverviewData }) {
         </Card>
       )}
 
+      {overview.scheduled.length > 0 && (
+        <Card
+          icon={<Clock className="text-scheduled" />}
+          title={
+            <>
+              定时
+              <span className="meta-mono rounded-full bg-scheduled/15 px-1.5 py-px text-scheduled">{overview.scheduled.length}</span>
+            </>
+          }
+        >
+          <div className="px-2 pb-2">
+            <ItemList items={overview.scheduled} time="scheduled" />
+          </div>
+        </Card>
+      )}
+
       <DoneHistory done={overview.done} />
     </>
   );
@@ -461,7 +514,7 @@ function Summary({ overview }: { overview: OverviewData }) {
 
 /** What is left of a kind: 7 条没完成, 全部完成, or 还没有. */
 function TypeState({ counts }: { counts: Counts }) {
-  const open = counts.todo + counts.doing;
+  const open = counts.todo + counts.doing + counts.scheduled;
   if (!total(counts)) return <span>还没有</span>;
   if (!open)
     return (
@@ -519,8 +572,8 @@ function useModuleNames() {
   return useMemo(() => new Map(modules.map((m) => [m.id, m.name])), [modules]);
 }
 
-/** Rows of items, with when they started or were done, or no time; a click shows the item in the queue. */
-function ItemList({ items, time }: { items: Item[]; time: "started" | "done" | "none" }) {
+/** Rows of items, with when they started, are scheduled or were done, or no time; a click shows the item in the queue. */
+function ItemList({ items, time }: { items: Item[]; time: "started" | "scheduled" | "done" | "none" }) {
   const names = useModuleNames();
   const now = useNow();
   return (
@@ -547,11 +600,15 @@ function ItemList({ items, time }: { items: Item[]; time: "started" | "done" | "
             <span className="max-w-36 shrink-0 truncate rounded-md bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
               {names.get(item.moduleId) ?? UNSORTED}
             </span>
-            {time !== "none" && (
-              <span className="flex w-20 shrink-0 items-center justify-end gap-1 whitespace-nowrap">
-                {time === "started" && <Timer className="size-3 shrink-0 text-doing" />}
-                <span className="meta-mono text-muted-foreground">{label}</span>
-              </span>
+            {time === "scheduled" ? (
+              <ScheduledChip item={item} now={now} />
+            ) : (
+              time !== "none" && (
+                <span className="flex w-20 shrink-0 items-center justify-end gap-1 whitespace-nowrap">
+                  {time === "started" && <Timer className="size-3 shrink-0 text-doing" />}
+                  <span className="meta-mono text-muted-foreground">{label}</span>
+                </span>
+              )
             )}
           </button>
         );

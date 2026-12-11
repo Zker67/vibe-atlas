@@ -26,6 +26,8 @@ type Overview struct {
 	Types []TypeStats `json:"types"`
 	// Doing lists the doing items, in the order they were started.
 	Doing []Item `json:"doing"`
+	// Scheduled lists the scheduled items, the soonest first.
+	Scheduled []Item `json:"scheduled"`
 	// Done lists the done items, the most recently done first.
 	Done []Item `json:"done"`
 	// Ready lists the items to do that have prerequisites, all done: those
@@ -42,6 +44,8 @@ func (c *Counts) add(status ItemStatus) {
 		c.Todo++
 	case StatusDoing:
 		c.Doing++
+	case StatusScheduled:
+		c.Scheduled++
 	case StatusDone:
 		c.Done++
 	}
@@ -73,6 +77,7 @@ func (s *Store) Overview(projectID int64) (Overview, error) {
 		Modules:   make([]ModuleStats, 0, len(modules)+1),
 		Types:     []TypeStats{{Type: TypeImprove}, {Type: TypeBug}, {Type: TypeFeature}},
 		Doing:     []Item{},
+		Scheduled: []Item{},
 		Done:      []Item{},
 		Ready:     []Item{},
 		Stages:    stages,
@@ -111,6 +116,8 @@ func (s *Store) Overview(projectID int64) (Overview, error) {
 		switch it.Status {
 		case StatusDoing:
 			o.Doing = append(o.Doing, it)
+		case StatusScheduled:
+			o.Scheduled = append(o.Scheduled, it)
 		case StatusDone:
 			o.Done = append(o.Done, it)
 		case StatusTodo:

@@ -21,7 +21,7 @@ function confirmDeleteOrg(org: Org) {
   const { projects, orgs } = useAtlas.getState();
   const total = projects.filter((p) => p.orgId === org.id && !isChores(p)).length;
   const chores = projects.find((p) => p.orgId === org.id && isChores(p));
-  const items = chores ? chores.counts.todo + chores.counts.doing + chores.counts.done : 0;
+  const items = chores ? chores.counts.todo + chores.counts.doing + chores.counts.scheduled + chores.counts.done : 0;
   const personal = orgs.find((o) => o.personal)?.name ?? "个人";
   const parts = [
     total > 0 ? `它的 ${total} 个项目会移到「${personal}」，项目里的模块和改进点都不会删除。` : "它还没有项目。",

@@ -129,6 +129,7 @@ export interface ClipboardImage {
 export interface Counts {
   todo: number;
   doing: number;
+  scheduled: number;
   done: number;
 }
 
@@ -143,6 +144,18 @@ export interface Dep {
   /** ToID is the item that waits for it. */
   toId: number;
   createdAt: number;
+}
+
+/**
+ * DueItem is a scheduled item whose time has come, together with the
+ * project and organization it belongs to, for desktop notifications and
+ * cross-project badges.
+ */
+export interface DueItem {
+  item: Item;
+  projectName: string;
+  orgId: number;
+  orgName: string;
 }
 
 /** FileInfo is what a note's card of a file shows. */
@@ -169,6 +182,17 @@ export interface FileInfo {
    * small enough to keep.
    */
   canStore: boolean;
+}
+
+/**
+ * FocusTarget tells the main window what to navigate to when the user clicks
+ * a desktop notification.
+ */
+export interface FocusTarget {
+  orgId: number;
+  projectId: number;
+  itemId: number;
+  boardScheduled: boolean;
 }
 
 /** FolderChoice is a folder the user chose for a project. */
@@ -235,6 +259,16 @@ export interface Item {
    * hand clears it.
    */
   doneWith: number;
+  /**
+   * ScheduledAt is when a scheduled item is set to remind the user, in
+   * Unix milliseconds, or 0 when not scheduled.
+   */
+  scheduledAt: number;
+  /**
+   * RemindedAt is when the app last raised a desktop notification for
+   * ScheduledAt, in Unix milliseconds, or 0 while not yet reminded.
+   */
+  remindedAt: number;
   updatedAt: number;
 }
 
@@ -242,7 +276,7 @@ export interface Item {
  * ItemStatus is where an item is. The user moves items between the
  * statuses by hand, in any direction; any number of items may be doing.
  */
-export type ItemStatus = "todo" | "doing" | "done";
+export type ItemStatus = "todo" | "doing" | "scheduled" | "done";
 
 /** ItemType is the kind of an item. */
 export type ItemType = "improve" | "bug" | "feature";
@@ -306,10 +340,16 @@ export interface NewItem {
    */
   deeplink?: string;
   /**
-   * Status is the status it starts in, StatusTodo when empty; a doing or
-   * done item is stamped as started or done now.
+   * Status is the status it starts in, StatusTodo when empty (or
+   * StatusScheduled when ScheduledAt is set); a doing or done item is
+   * stamped as started or done now.
    */
   status?: ItemStatus;
+  /**
+   * ScheduledAt is when a scheduled item reminds the user, in Unix
+   * milliseconds, or 0 for none.
+   */
+  scheduledAt?: number;
 }
 
 /**
@@ -358,6 +398,8 @@ export interface Overview {
   types: TypeStats[];
   /** Doing lists the doing items, in the order they were started. */
   doing: Item[];
+  /** Scheduled lists the scheduled items, the soonest first. */
+  scheduled: Item[];
   /** Done lists the done items, the most recently done first. */
   done: Item[];
   /**
@@ -864,6 +906,11 @@ export const Atlas = {
   deps: bind<[number], Dep[]>("Atlas.Deps", (projectID: number) => [projectID]),
   /** DetectProjectIcon looks again for the project's own icon in its folder. */
   detectProjectIcon: bind<[number], Project>("Atlas.DetectProjectIcon", (id: number) => [id]),
+  /**
+   * DueItems returns every scheduled item across all organizations whose
+   * scheduled time has arrived, soonest first.
+   */
+  dueItems: bind<[], DueItem[]>("Atlas.DueItems", () => []),
   /** EditOrg replaces an organization's name and icon. */
   editOrg: bind<[number, OrgDraft], Org>("Atlas.EditOrg", (id: number, draft: OrgDraft) => [id, draft]),
   /**
@@ -1040,6 +1087,10 @@ export const Atlas = {
    * its name, as SaveImage.
    */
   saveImageFrom: bind<[string], string>("Atlas.SaveImageFrom", (src: string) => [src]),
+  /** ScheduleItem sets an item's status to scheduled for at (Unix milliseconds). */
+  scheduleItem: bind<[number, number], Item>("Atlas.ScheduleItem", (id: number, at: number) => [id, at]),
+  /** ScheduleItems sets each item in ids to scheduled for at (Unix milliseconds). */
+  scheduleItems: bind<[number[], number], Item[]>("Atlas.ScheduleItems", (ids: number[], at: number) => [ids, at]),
   /**
    * SearchNotes returns the items, of every project, whose note has every
    * word of the query, the latest changed first, at most 30, each with the
@@ -1096,7 +1147,7 @@ export const Atlas = {
   setItemModule: bind<[number, number], Item>("Atlas.SetItemModule", (id: number, moduleID: number) => [id, moduleID]),
   /** SetItemNote replaces the notes of an item, in Markdown. */
   setItemNote: bind<[number, string], Item>("Atlas.SetItemNote", (id: number, note: string) => [id, note]),
-  /** SetItemStatus moves an item to to do, doing or done. */
+  /** SetItemStatus moves an item to to do, doing, scheduled or done. */
   setItemStatus: bind<[number, ItemStatus], Item>("Atlas.SetItemStatus", (id: number, status: ItemStatus) => [id, status]),
   /** SetItemTitle changes the title of an item. */
   setItemTitle: bind<[number, string], Item>("Atlas.SetItemTitle", (id: number, title: string) => [id, title]),
@@ -1192,6 +1243,11 @@ export const Atlas = {
    */
   showMain: bind<[], void>("Atlas.ShowMain", () => []),
   /**
+   * SnoozeItem reschedules an item to a later time at (Unix milliseconds) and
+   * clears its previous reminder mark.
+   */
+  snoozeItem: bind<[number, number], Item>("Atlas.SnoozeItem", (id: number, at: number) => [id, at]),
+  /**
    * StorageUsage tells what the data folder holds: its parts, what the
    * cleanup can take back and how much compacting the database saves.
    */
@@ -1223,6 +1279,11 @@ export const Atlas = {
    */
   unmergeItems: bind<[number], Item[]>("Atlas.UnmergeItems", (parentID: number) => [parentID]),
   /**
+   * UnscheduleItem clears an item's schedule and returns a scheduled item to
+   * to do.
+   */
+  unscheduleItem: bind<[number], Item>("Atlas.UnscheduleItem", (id: number) => [id]),
+  /**
    * UnstoreAttachment refers to a file kept in the app where it came from,
    * which must still be there, and returns the link to it there.
    */
@@ -1244,6 +1305,16 @@ export const events = {
   settingsChanged: event<Settings>("settingsChanged"),
   /** CaptureShown is sent to the quick capture panel each time it shows. */
   captureShown: event<CaptureState>("captureShown"),
+  /**
+   * ItemsDue is broadcast to every window when one or more scheduled items
+   * reach their scheduled time.
+   */
+  itemsDue: event<DueItem[]>("itemsDue"),
+  /**
+   * FocusDue is sent to the main window when the user clicks a scheduled item
+   * desktop notification.
+   */
+  focusDue: event<FocusTarget>("focusDue"),
   /**
    * UpdateChanged is broadcast to every window as a check for a newer version
    * and its installation go on.

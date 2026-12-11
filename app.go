@@ -70,7 +70,8 @@ type app struct {
 
 	upd updates // updating the app to newer versions (updates.go)
 
-	sweeper *sweeper // cleans the files no text refers to (storage.go)
+	sweeper *sweeper   // cleans the files no text refers to (storage.go)
+	sched   *scheduler // checks scheduled items and raises desktop notifications (scheduler.go)
 }
 
 func (a *app) setQuitting() {
@@ -103,7 +104,12 @@ func (a *app) start() {
 	}
 	a.atlas.setStore(db)
 	a.initUpdates()
-	mygo.App.OnQuit(func() { db.Close() })
+	a.sched = newScheduler(a)
+	mygo.App.OnNotificationClick(a.sched.handleClick)
+	mygo.App.OnQuit(func() {
+		a.sched.close()
+		db.Close()
+	})
 	applyTheme(a.atlas.theme(db))
 
 	// Before the windows: the main page loads the wallpaper from it.
@@ -205,6 +211,7 @@ func (a *app) start() {
 	}
 	a.makeTray()
 	go a.watchUpdates()
+	go a.sched.run(db)
 }
 
 // guardPage keeps a window on the app's own pages: links open in the apps

@@ -18,6 +18,7 @@ import type { Project } from "@/mygo";
 import { cn } from "@/lib/utils";
 import { statusInfo, TYPES } from "@/lib/labels";
 import { isChores } from "@/lib/project-sort";
+import { isItemDue, useNow } from "@/lib/time";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -246,7 +247,7 @@ const VIEWS: { value: View; label: string; icon: typeof ListTodo }[] = [
 ];
 
 /** The queue's order of the statuses, as its sections show them. */
-const STATUS_ORDER = (["doing", "todo", "done"] as const).map(statusInfo);
+const STATUS_ORDER = (["doing", "scheduled", "todo", "done"] as const).map(statusInfo);
 
 /**
  * The queue's second row: by status on the left, each with how many the
@@ -258,9 +259,11 @@ export function QueueFilters() {
   const typeFilter = useAtlas((s) => s.typeFilter);
   const moduleFilter = useAtlas((s) => s.moduleFilter);
   const statusFilter = useAtlas((s) => s.statusFilter);
+  const now = useNow();
   const counts = useMemo(() => sections(items, typeFilter, moduleFilter), [items, typeFilter, moduleFilter]);
+  const hasDue = useMemo(() => counts.scheduled.some((i) => isItemDue(i, now)), [counts.scheduled, now]);
   const filtered = typeFilter !== "all" || moduleFilter !== "all" || statusFilter !== "all";
-  const all = counts.doing.length + counts.todo.length + counts.done.length;
+  const all = counts.doing.length + counts.scheduled.length + counts.todo.length + counts.done.length;
 
   return (
     <div className="@container flex h-10 shrink-0 items-center gap-2 px-2 pt-1">
@@ -280,8 +283,9 @@ export function QueueFilters() {
         {STATUS_ORDER.map((s) => (
           <ToggleGroupItem key={s.value} value={s.value} aria-label={s.label} title={s.label} className={FILTER_ITEM}>
             <s.icon className={s.text} />
-            <span className="hidden @min-[480px]:inline">{s.label}</span>
+            <span className="hidden @min-[520px]:inline">{s.label}</span>
             <Count n={counts[s.value].length} />
+            {s.value === "scheduled" && hasDue && <span aria-label="有已到点" className="size-1.5 rounded-full bg-scheduled" />}
           </ToggleGroupItem>
         ))}
       </ToggleGroup>

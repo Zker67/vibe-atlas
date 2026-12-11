@@ -167,7 +167,7 @@ function best<T>(list: T[], hit: (t: T) => Hit | null, limit: number): { t: T; h
   return out.slice(0, limit);
 }
 
-const STATUS_RANK = { doing: 0, todo: 1, done: 2 } as const;
+const STATUS_RANK = { doing: 0, scheduled: 1, todo: 2, done: 3 } as const;
 
 /** The groups of results of a query: by the kinds it looks in, the best match's group first. */
 function results(

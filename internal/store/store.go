@@ -123,7 +123,7 @@ func (s *Store) millis() int64 { return s.now().UnixMilli() }
 
 // schemaVersion is the structure this code reads and writes, kept in the
 // database's user_version.
-const schemaVersion = 11
+const schemaVersion = 12
 
 // migrations[v] brings a database from version v to v+1.
 var migrations = []string{
@@ -341,13 +341,48 @@ INSERT INTO projects (name, sort_order, created_at, updated_at, org_id, stage, s
 	SELECT CASE WHEN EXISTS (SELECT 1 FROM projects p WHERE p.org_id = o.id AND p.name = '杂务') THEN '杂务 2' ELSE '杂务' END,
 		0, n.at, n.at, o.id, 'developing', n.at, 'chores'
 	FROM orgs o, (SELECT CAST(strftime('%s', 'now') AS INTEGER) * 1000 AS at) n ORDER BY o.id;`,
+	// Scheduled items: status 'scheduled' with scheduled_at and reminded_at
+	// timestamps. SQLite cannot change a CHECK constraint in place, so items
+	// is rebuilt with foreign keys off (see rebuilds).
+	11: `
+CREATE TABLE items_new (
+	id           INTEGER PRIMARY KEY,
+	project_id   INTEGER NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
+	module_id    INTEGER REFERENCES modules (id) ON DELETE SET NULL,
+	type         TEXT    NOT NULL CHECK (type IN ('improve', 'bug', 'feature')),
+	status       TEXT    NOT NULL CHECK (status IN ('todo', 'doing', 'scheduled', 'done')),
+	title        TEXT    NOT NULL,
+	note         TEXT    NOT NULL DEFAULT '',
+	deeplink     TEXT    NOT NULL DEFAULT '',
+	sort_order   INTEGER NOT NULL,
+	created_at   INTEGER NOT NULL,
+	started_at   INTEGER,
+	done_at      INTEGER,
+	updated_at   INTEGER NOT NULL,
+	parent_id    INTEGER REFERENCES items (id) ON DELETE SET NULL,
+	auto_title   INTEGER NOT NULL DEFAULT 0,
+	done_with    INTEGER REFERENCES items (id) ON DELETE SET NULL,
+	scheduled_at INTEGER,
+	reminded_at  INTEGER
+);
+INSERT INTO items_new (id, project_id, module_id, type, status, title, note, deeplink, sort_order, created_at, started_at, done_at, updated_at, parent_id, auto_title, done_with)
+	SELECT id, project_id, module_id, type, status, title, note, deeplink, sort_order, created_at, started_at, done_at, updated_at, parent_id, auto_title, done_with FROM items;
+DROP TABLE items;
+ALTER TABLE items_new RENAME TO items;
+CREATE INDEX items_by_project ON items (project_id, status);
+CREATE INDEX items_by_module ON items (module_id);
+CREATE INDEX items_by_parent ON items (parent_id);
+CREATE INDEX items_by_done_with ON items (done_with);
+CREATE INDEX items_by_scheduled ON items (scheduled_at) WHERE status = 'scheduled';
+ALTER TABLE trash ADD COLUMN scheduled_at INTEGER;
+ALTER TABLE trash ADD COLUMN reminded_at INTEGER;`,
 }
 
 // rebuilds are the migrations that build anew a table others refer to.
 // They run with foreign keys off, as SQLite asks: on, dropping the old
 // projects would delete their modules and items. Before they commit, the
 // references are checked.
-var rebuilds = map[int]bool{9: true, 10: true}
+var rebuilds = map[int]bool{9: true, 10: true, 11: true}
 
 // migrate applies the migrations the database lacks, each in a transaction
 // with its version, so a failure leaves the database as it was.

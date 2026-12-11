@@ -10,9 +10,10 @@ import (
 
 // Counts are how many items are in each status.
 type Counts struct {
-	Todo  int `json:"todo"`
-	Doing int `json:"doing"`
-	Done  int `json:"done"`
+	Todo      int `json:"todo"`
+	Doing     int `json:"doing"`
+	Scheduled int `json:"scheduled"`
+	Done      int `json:"done"`
 }
 
 // ProjectStage is how far a project has come. The user moves projects
@@ -117,14 +118,14 @@ type Project struct {
 }
 
 const projectColumns = `p.id, p.name, p.description, p.folder_path, p.icon, p.detected_icon, p.org_id, p.kind, p.stage, p.stage_at, p.sort_order, p.created_at, p.updated_at,
-	COALESCE(SUM(i.status = 'todo'), 0), COALESCE(SUM(i.status = 'doing'), 0), COALESCE(SUM(i.status = 'done'), 0)`
+	COALESCE(SUM(i.status = 'todo'), 0), COALESCE(SUM(i.status = 'doing'), 0), COALESCE(SUM(i.status = 'scheduled'), 0), COALESCE(SUM(i.status = 'done'), 0)`
 
 type scanner interface{ Scan(dest ...any) error }
 
 func scanProject(row scanner) (Project, error) {
 	var p Project
 	err := row.Scan(&p.ID, &p.Name, &p.Description, &p.FolderPath, &p.Icon, &p.DetectedIcon, &p.OrgID, &p.Kind, &p.Stage, &p.StageAt, &p.SortOrder, &p.CreatedAt, &p.UpdatedAt,
-		&p.Counts.Todo, &p.Counts.Doing, &p.Counts.Done)
+		&p.Counts.Todo, &p.Counts.Doing, &p.Counts.Scheduled, &p.Counts.Done)
 	if err != nil {
 		return p, err
 	}

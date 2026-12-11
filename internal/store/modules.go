@@ -22,12 +22,12 @@ type Module struct {
 }
 
 const moduleColumns = `m.id, m.project_id, m.name, m.icon, m.sort_order, m.created_at,
-	COALESCE(SUM(i.status = 'todo'), 0), COALESCE(SUM(i.status = 'doing'), 0), COALESCE(SUM(i.status = 'done'), 0)`
+	COALESCE(SUM(i.status = 'todo'), 0), COALESCE(SUM(i.status = 'doing'), 0), COALESCE(SUM(i.status = 'scheduled'), 0), COALESCE(SUM(i.status = 'done'), 0)`
 
 func scanModule(row scanner) (Module, error) {
 	var m Module
 	err := row.Scan(&m.ID, &m.ProjectID, &m.Name, &m.Icon, &m.SortOrder, &m.CreatedAt,
-		&m.Counts.Todo, &m.Counts.Doing, &m.Counts.Done)
+		&m.Counts.Todo, &m.Counts.Doing, &m.Counts.Scheduled, &m.Counts.Done)
 	return m, err
 }
 

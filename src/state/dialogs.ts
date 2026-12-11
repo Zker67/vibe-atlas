@@ -24,6 +24,13 @@ export interface OrgRequest {
   org: Org | null;
 }
 
+/** What the schedule dialog picks a time for: one or more items. */
+export interface ScheduleRequest {
+  ids: number[];
+  currentAt?: number;
+  title?: string;
+}
+
 /** The tabs of 设置. */
 export type SettingsTab = "general" | "appearance" | "items" | "data" | "updates";
 
@@ -39,6 +46,8 @@ interface DialogsState {
   helpAt: string | null;
   /** The command palette (Ctrl+K): search everything, open or do it. */
   palette: boolean;
+  /** The schedule picker dialog for items. */
+  schedule: ScheduleRequest | null;
 }
 
 export const useDialogs = create<DialogsState>(() => ({
@@ -51,6 +60,7 @@ export const useDialogs = create<DialogsState>(() => ({
   help: false,
   helpAt: null,
   palette: false,
+  schedule: null,
 }));
 
 /** Asks to confirm something that cannot be undone. */
@@ -99,4 +109,13 @@ export function togglePalette() {
 
 export function closePalette() {
   useDialogs.setState({ palette: false });
+}
+
+/** Opens the schedule picker dialog for one or more items. */
+export function askSchedule(request: ScheduleRequest) {
+  useDialogs.setState({ schedule: request });
+}
+
+export function closeSchedule() {
+  useDialogs.setState({ schedule: null });
 }
