@@ -45,7 +45,7 @@
 | **项目总览** | 从改进点即时汇总：总进度、各模块进度、类型分布、前置都完成可以开始的、进行中列表、按天的完成记录。见 [overview.tsx](src/components/app/overview.tsx) |
 | **搜索** | 顶栏正中的搜索或 `Ctrl+K`：一处搜所有组织的项目、改进点（标题和备注）、组织和常用功能，支持拼音和首字母，`Enter` 直接打开或执行。见 [command-palette.tsx](src/components/app/command-palette.tsx) |
 | **回收站** | 删除不弹确认，`Ctrl+Z` 撤销；回收站按天分组，默认保留 30 天。见 [trash.tsx](src/components/app/trash.tsx) |
-| **常驻托盘** | 关窗口只是隐藏，老板键一键藏起所有窗口；暗色和亮色主题，可选动态背景、背景图片和毛玻璃。见 [app.go](app.go)、[look-settings.tsx](src/components/app/look-settings.tsx) |
+| **常驻托盘** | 关窗口只是隐藏，老板键一键藏起所有窗口；暗色和亮色主题，可选背景图片和毛玻璃。见 [app.go](app.go)、[look-settings.tsx](src/components/app/look-settings.tsx) |
 
 全部功能的细节在 [docs/product.md 的「已实现的功能」](docs/product.md#已实现的功能)。
 
@@ -130,7 +130,7 @@ bun test tests
 | 快速记录快捷键 | `Ctrl+Alt+Space` | 设置 → 常规 |
 | 老板键 | 不设置 | 设置 → 常规 |
 | 主题 | 跟随系统 | 设置 → 外观，或顶栏的外观按钮 |
-| 动态背景、背景图片、毛玻璃 | 关闭 | 设置 → 外观 |
+| 背景图片、毛玻璃 | 关闭 | 设置 → 外观 |
 | 窗口整体透明度 | 100%（最低 40%） | 设置 → 外观 |
 | 子改进点沿用上级的链接 | 打开 | 设置 → 改进点 |
 | 会话来源 | 不使用（可选 Claude Code / Codex / codeg） | 设置 → 改进点 |

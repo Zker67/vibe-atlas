@@ -61,12 +61,27 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	if err := s.once(keyNoMovingBackground, s.dropMovingBackground); err != nil {
+		db.Close()
+		return nil, err
+	}
 	return s, nil
 }
 
 // keyDoingByStart marks a database whose trees doing were put in the order
 // they started, once, when 进行中 became an order the user drags.
 const keyDoingByStart = "doingOrderedByStart"
+
+// keyNoMovingBackground marks a database whose settings of the moving
+// background, which the app no longer has, were deleted, once.
+const keyNoMovingBackground = "movingBackgroundDropped"
+
+// dropMovingBackground deletes the settings of the moving background:
+// whether it was on ("effects") and which one ("background").
+func (s *Store) dropMovingBackground() error {
+	_, err := s.db.Exec(`DELETE FROM settings WHERE key IN ('effects', 'background')`)
+	return err
+}
 
 // once runs fn unless the setting key says it ran already, and records
 // that it did. Unlike a migration, it leaves the structure version alone,

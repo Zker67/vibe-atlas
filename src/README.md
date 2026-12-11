@@ -22,8 +22,7 @@ React 19 + TypeScript + Tailwind CSS 4 + shadcn/ui，由 Vite 构建，跑在 My
 | `state/dialogs.ts` | 改名、确认、设置（含当前分页）、使用说明（含打开时的章节）四种对话框和命令面板的开关 |
 | `components/app/` | 业务组件：`title-bar`（自建顶栏，正中是搜索按钮）、`command-palette`（`Ctrl+K` 命令面板，连同拼音库第一次打开时才加载）、`project-header`（队列列顶部的项目栏 `ProjectBar` 和筛选栏 `QueueFilters`）、`sidebar`、`queue`、`item-detail`、`selection-detail`（多选时的详情面板）、`overview`、`settings-dialog`（分页设置）、`storage-card`（设置 → 数据 的存储空间）、`help-dialog`（使用说明）、`side-nav`（这两个弹窗共用的左侧导航）、`dialogs`（确认弹窗）、`session-picker`（选择本机会话，详情面板和快速记录小窗共用）、`agent-icon`（Claude、Codex、Gemini、codeg 的标志）、`trash`（回收站视图）、`projects-board`（「全部项目」页：阶段分布、改进点概况、近 28 天柱状图、按阶段分组的项目卡片）、`board-items`（「全部项目」页的「全部改进点」：跨项目的进行中 / 待办 / 已完成清单）、`delete-button`（详情面板的删除按钮，按住 `Shift` 变成彻底删除）、`project-dialog`（新建 / 编辑项目弹窗 `ProjectDialog`：图标、名称、文件夹、阶段；新建 / 编辑模块弹窗 `ModuleDialog`：图标、名称）、`icon-picker`（选图标：自动 / 默认、内置图标、Emoji、图片；`IconPopover` 是贴着触发处、按可用高度伸缩的弹层，侧栏点图标和项目弹窗用）、`entity-icon`（按取值画项目和模块的图标，`ProjectIcon`、`ModuleIcon`）、`dep-field`（详情里的「前置」「后续」两行和搜索列表）、`stage`（项目阶段：项目栏的阶段标签 `StageButton`，项目菜单和侧栏右键菜单的「阶段」子菜单）、`page-menu`（主窗口的文字右键菜单，也替图片菜单画出来），以及几个小部件 |
 | `components/flow/` | 流程图（自建画布，不用画布库），只在第一次切到「流程图」时加载：`flow-view`（入口，和队列一样左边画布、右边详情）、`flow-board`（视口、指针手势、连线和吸附、右键菜单、新建框、工具栏、操作说明、缩放条、按键）、`flow-node`（卡片：上级和它的子改进点）、`flow-store`（存过的位置、撤回历史、「显示已完成」和操作说明的开关、每个项目的平移缩放） |
-| `components/effects/` | 主窗口背后的背景图片和动态背景，只在主窗口打开其中之一后加载，见 [README](./components/effects/README.md) |
-| `components/react-bits/` | React Bits 组件源码，保持上游原样，见 [README](./components/react-bits/README.md) |
+| `components/wallpaper/` | 主窗口背后的背景图片，只在主窗口显示图片时加载，见 [README](./components/wallpaper/README.md) |
 | `components/editor/` | Markdown 即时预览编辑器：`live-preview.ts` 负责渲染，`markdown-editor.tsx` 是 React 组件；`format.ts` 是格式命令（快捷键和工具栏共用），`format-toolbar.tsx` 是划词后浮出的工具栏，`images.ts` 负责图片的粘贴、拖入和卡片（含网络图片的占位卡片），`attachments.ts` 是文件附件的卡片、粘贴和拖入，`tables.ts` 渲染表格、`table-model.ts` 是表格的解析、对齐和 `Tab` / `Enter` 命令，`image-viewer.tsx` 是大图预览（点图片时才加载），`picture-menu.ts` 是图片和网络图片的右键菜单 |
 | `components/ui/` | shadcn/ui 生成的基础组件，尽量不改 |
 | `lib/` | `api`（调用与报错提示）、`keys`（输入法、快捷键）、`search`（命令面板的匹配和打分：拼音、高亮）、`time`、`theme`、`labels`（类型和状态的文案、图标、颜色）、`debounce`、`tree`（子改进点建树、队列分区和排版、本地应用移动）、`session-link`（认出会话链接，只看格式）、`purge-key`（彻底删除的修饰键 `Shift`，按住时界面跟着变）、`page-menu`（页面自己的右键菜单：在哪里弹、弹什么，小窗里没有）、`icons`（项目和模块图标的取值解析、内置图标表和常用 emoji）、`deps`（前置的索引、等待中、绕圈判断、可选的候选、移动会断开几条）、`flow/`（流程图的纯计算：`geometry` 视口、曲线、对齐和吸附，`layout` 合成卡片和分层排布，`history` 撤回历史，只被 `components/flow/` 引用） |
@@ -35,4 +34,4 @@ React 19 + TypeScript + Tailwind CSS 4 + shadcn/ui，由 Vite 构建，跑在 My
 - 单键快捷键只在没有输入框获得焦点、也没有弹窗时生效；处理 Enter、Esc 前先用 `isComposing` 排除输入法正在选词的情况。
 - 颜色只用主题变量（`index.css`），亮暗两种主题都要能看。视觉风格参照 Next-AIGC 的「暗场 + 信号光」：主窗口分底层框架（`.app-frame`：顶栏、侧栏）和浮起的内容面板（`.app-panel`），内容区不铺图案；弹窗用 `bg-popover` 近实底；类型标签用 `.signal-chip`（`--chip` 由 `lib/labels.ts` 给出）；数量和时间用 `.meta-mono`。
 - 字体和字重：英文、数字用 Geist，中文用内置的 Noto Sans SC（`index.css` 的 `--font-sans`）。正文 400（默认），标签和按钮 `font-medium`，标题 `font-semibold`，不用 `font-bold`。
-- 耗性能的效果只写在 `html[data-effects]` 下，或者放进 `components/effects/` 按需加载；快速记录小窗不能引用它们。
+- 耗性能的效果只写在 `html[data-wallpaper]` 下，或者放进 `components/wallpaper/` 按需加载；快速记录小窗不能引用它们。

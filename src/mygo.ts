@@ -35,12 +35,6 @@ export interface AttachedItem {
 }
 
 /**
- * Background is the moving background of the main window while the
- * effects are on.
- */
-export type Background = "grid" | "waves";
-
-/**
  * CanvasSpot is where an item sits on its project's flow chart: the top
  * left corner of its card, in the chart's pixels.
  */
@@ -210,7 +204,7 @@ export interface FolderChoice {
 
 /**
  * Glass is the frosted glass of the main window's frame (title bar and
- * sidebar) and of its content panel, over a background or a picture. It
+ * sidebar) and of its content panel, over the picture. It
  * does not change the opacity of the whole window (WindowOpacity).
  */
 export interface Glass {
@@ -558,17 +552,8 @@ export interface Settings {
   bossKeyError: string;
   theme: Theme;
   /**
-   * Effects turns on the effects that cost the GPU in the main window: the
-   * moving background, blurred panels and glowing rows. Off by default;
-   * quick capture never shows them.
-   */
-  effects: boolean;
-  /** Background is the moving background the effects show. */
-  background: Background;
-  /**
-   * Wallpaper is the picture behind the main window, under the moving
-   * background; with one, the frame and panel are frosted glass even
-   * while the effects are off.
+   * Wallpaper is the picture behind the main window; while it shows, the
+   * frame and panel are frosted glass. Quick capture never shows it.
    */
   wallpaper: Wallpaper;
   /** Glass is the frosted glass of the frame and panel. */
@@ -1104,8 +1089,6 @@ export const Atlas = {
   sessionsOf: bind<[string[]], Record<string, Session>>("Atlas.SessionsOf", (links: string[]) => [links]),
   /** SetAttachMode sets how files pasted or dropped in a note are taken. */
   setAttachMode: bind<[AttachMode], Settings>("Atlas.SetAttachMode", (mode: AttachMode) => [mode]),
-  /** SetBackground picks the moving background the effects show. */
-  setBackground: bind<[Background], Settings>("Atlas.SetBackground", (bg: Background) => [bg]),
   /**
    * SetBossKey changes the boss key, the global shortcut that hides every
    * window at once and brings the main window back; "" clears it. It must
@@ -1128,8 +1111,6 @@ export const Atlas = {
    * quick capture adds items to unless the user picks another.
    */
   setCurrentProject: bind<[number], void>("Atlas.SetCurrentProject", (id: number) => [id]),
-  /** SetEffects turns the effects of the main window on or off. */
-  setEffects: bind<[boolean], Settings>("Atlas.SetEffects", (on: boolean) => [on]),
   /**
    * SetGlass changes the frosted glass of the main window's frame and panel.
    * Values out of range are brought into it.

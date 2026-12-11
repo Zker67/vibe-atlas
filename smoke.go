@@ -131,67 +131,25 @@ func (a *app) smokeTest(main, capture *mygo.Window) {
 		return
 	}
 
-	// The effects are off out of the box; turned on, the main window loads
-	// the background picked, and quick capture never does.
-	effects, err := mygo.EvalAs[map[string]any](main.Page(), `
-		const until = async (check) => {
-			for (let i = 0; i < 100; i++) {
-				if (check()) return true;
-				await new Promise((r) => setTimeout(r, 100));
-			}
-			return false;
-		};
-		const layer = (id) => document.querySelector('[data-effects-layer="' + id + '"] canvas');
-		const before = await mygo.call("Atlas.Settings");
-		const result = {
+	// Nothing is behind the main window out of the box: no picture, so no
+	// frosted glass either.
+	plain, err := mygo.EvalAs[map[string]any](main.Page(), `
+		return {
 			titleBar: !!document.querySelector("[data-titlebar]"),
-			offByDefault: before.effects === false,
-			noLayerWhenOff: !document.querySelector("[data-effects-layer]") && !document.documentElement.hasAttribute("data-effects"),
+			noLayer: !document.querySelector("[data-wallpaper-layer]"),
+			noAttr: !document.documentElement.hasAttribute("data-wallpaper"),
 		};
-		await mygo.call("Atlas.SetEffects", true);
-		result.gridShown = await until(() => layer("grid") && document.documentElement.hasAttribute("data-effects"));
-		await mygo.call("Atlas.SetBackground", "waves");
-		result.wavesShown = await until(() => layer("waves"));
-		return result;
 	`)
 	if err != nil {
-		finish(err, "effects turn on")
+		finish(err, "plain by default")
 		return
 	}
-	report["effects"] = effects
-	for _, k := range []string{"titleBar", "offByDefault", "noLayerWhenOff", "gridShown", "wavesShown"} {
-		if effects[k] != true {
-			finish(errors.New("effects: "+k+" failed: "+jsonString(effects)), "effects turn on")
+	report["plain"] = plain
+	for _, k := range []string{"titleBar", "noLayer", "noAttr"} {
+		if plain[k] != true {
+			finish(errors.New("plain: "+k+" failed: "+jsonString(plain)), "plain by default")
 			return
 		}
-	}
-	captureEffects, err := mygo.EvalAs[map[string]any](capture.Page(), `
-		return {
-			layer: !!document.querySelector("[data-effects-layer]"),
-			attr: document.documentElement.hasAttribute("data-effects"),
-			reactBits: performance.getEntriesByType("resource").some((e) => /DotGrid|PatternWaves|effects-layer/.test(e.name)),
-		};
-	`)
-	if err != nil {
-		finish(err, "capture stays without effects")
-		return
-	}
-	report["captureEffects"] = captureEffects
-	if captureEffects["layer"] != false || captureEffects["attr"] != false || captureEffects["reactBits"] != false {
-		finish(errors.New("quick capture loaded effects: "+jsonString(captureEffects)), "capture stays without effects")
-		return
-	}
-	off, err := mygo.EvalAs[bool](main.Page(), `
-		await mygo.call("Atlas.SetEffects", false);
-		for (let i = 0; i < 100; i++) {
-			if (!document.querySelector("[data-effects-layer]") && !document.documentElement.hasAttribute("data-effects")) return true;
-			await new Promise((r) => setTimeout(r, 100));
-		}
-		return false;
-	`)
-	if err != nil || !off {
-		finish(errors.Join(err, errors.New("the effects stay after turning them off")), "effects turn off")
-		return
 	}
 
 	look, err := a.smokeLook(main, capture)
@@ -446,7 +404,7 @@ func (a *app) smokeLook(main, capture *mygo.Window) (map[string]any, error) {
 		});
 		document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
 		result.helpClosed = await until(() => !helpBar());
-		result.layerShown = await until(() => layer() && html.hasAttribute("data-effects"));
+		result.layerShown = await until(() => layer() && html.hasAttribute("data-wallpaper"));
 		try {
 			const res = await fetch(s.wallpaper.url);
 			result.fetched = { status: res.status, type: res.headers.get("content-type"), bytes: (await res.arrayBuffer()).byteLength };
@@ -470,7 +428,7 @@ func (a *app) smokeLook(main, capture *mygo.Window) (map[string]any, error) {
 		result.glassClamped = clamped.glass.blur === 60 && clamped.glass.panel === 0;
 		await mygo.call("Atlas.SetGlass", s.lookDefaults.glass);
 		await mygo.call("Atlas.SetWallpaperLook", { ...s.wallpaper.look, enabled: false });
-		result.hiddenWhenOff = await until(() => !layer() && !html.hasAttribute("data-effects"));
+		result.hiddenWhenOff = await until(() => !layer() && !html.hasAttribute("data-wallpaper"));
 		await mygo.call("Atlas.SetWallpaperLook", { ...s.wallpaper.look, enabled: true });
 		result.windowOpacity = (await mygo.call("Atlas.SetWindowOpacity", 70)).windowOpacity;
 		return result;
@@ -491,15 +449,16 @@ func (a *app) smokeLook(main, capture *mygo.Window) (map[string]any, error) {
 	inCapture, err := mygo.EvalAs[map[string]any](capture.Page(), `
 		return {
 			layer: !!document.querySelector("[data-wallpaper-layer]"),
-			attr: document.documentElement.hasAttribute("data-effects"),
+			attr: document.documentElement.hasAttribute("data-wallpaper"),
 			glass: document.documentElement.style.getPropertyValue("--glass-panel"),
+			loaded: performance.getEntriesByType("resource").some((e) => /wallpaper-layer/.test(e.name)),
 		};
 	`)
 	if err != nil {
 		return result, err
 	}
 	result["capture"] = inCapture
-	if inCapture["layer"] != false || inCapture["attr"] != false || inCapture["glass"] != "" {
+	if inCapture["layer"] != false || inCapture["attr"] != false || inCapture["glass"] != "" || inCapture["loaded"] != false {
 		return result, errors.New("look: quick capture took the main window's look: " + jsonString(inCapture))
 	}
 	if _, err := a.atlas.SetWindowOpacity(100); err != nil {

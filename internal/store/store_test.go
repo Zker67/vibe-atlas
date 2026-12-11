@@ -168,6 +168,34 @@ func TestSettings(t *testing.T) {
 	}
 }
 
+func TestOpenDropsMovingBackground(t *testing.T) {
+	s, path := newStore(t)
+	// A database of a version that still had the moving background.
+	for k, v := range map[string]string{"effects": "on", "background": "waves", "theme": "dark"} {
+		if err := s.SetSetting(k, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.db.Exec(`DELETE FROM settings WHERE key = ?`, keyNoMovingBackground); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for _, k := range []string{"effects", "background"} {
+		if v, ok, _ := s.Setting(k); ok {
+			t.Errorf("%s = %q stays after opening", k, v)
+		}
+	}
+	if v, _, _ := s.Setting("theme"); v != "dark" {
+		t.Errorf("theme = %q, want the other settings kept", v)
+	}
+}
+
 // TestKilledProcessKeepsData writes items in another process, kills it
 // without closing the database, and finds every item that process reported
 // as saved.

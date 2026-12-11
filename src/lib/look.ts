@@ -1,16 +1,11 @@
-import type { Glass, Settings, Wallpaper } from "@/mygo";
-
-/** Whether there is a picture behind the main window, and it shows. */
-export function wallpaperShown(w: Wallpaper): boolean {
-  return w.url !== "" && w.look.enabled;
-}
+import type { Glass, Wallpaper } from "@/mygo";
 
 /**
- * Whether something is behind the main window, a moving background or a
- * picture: then the frame and panel are frosted glass (html[data-effects]).
+ * Whether there is a picture behind the main window, and it shows: then the
+ * frame and panel are frosted glass (html[data-wallpaper]).
  */
-export function decorated(s: Settings): boolean {
-  return s.effects || wallpaperShown(s.wallpaper);
+export function wallpaperShown(w: Wallpaper): boolean {
+  return w.url !== "" && w.look.enabled;
 }
 
 /** Sets the CSS variables of the frosted glass (src/index.css). */

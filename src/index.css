@@ -112,7 +112,7 @@
     --glass-border: oklch(0 0 0 / 9%);
     --glass-shadow: inset 0 1px 0 0 oklch(1 0 0 / 80%), 0 12px 32px -18px oklch(0 0 0 / 22%);
     /* The frame (title bar, sidebar) sits on the ground; the content is a
-       panel raised over it. With effects on, both turn to frosted glass of
+       panel raised over it. With a picture behind, both turn to frosted glass of
        their colors (--frame-tint, --panel), as opaque as the user set
        (--glass-frame, --glass-panel, see 设置 → 外观). */
     --frame-tint: oklch(0.965 0.003 95);
@@ -286,9 +286,9 @@ textarea,
 /*
  * Layers of the main window: the frame (title bar, sidebar) is the ground
  * itself, and the content is one panel raised over it, inset by a gutter.
- * Text never sits right on the moving background: with effects on, the
- * frame and the panel frost it, the panel the most; only the gutters show
- * it sharp.
+ * Text never sits right on the picture behind: while it shows, the frame
+ * and the panel frost it, the panel the most; only the gutters show it
+ * sharp.
  */
 .app-frame {
   background: var(--background);
@@ -355,17 +355,17 @@ textarea,
 }
 
 /*
- * ---- Effects: only with a moving background or a picture behind the main
- * window (html[data-effects]), main window only ----
+ * ---- Effects: only with a picture behind the main window
+ * (html[data-wallpaper]), main window only ----
  * The glass: --glass-blur, --glass-panel and --glass-frame, which the main
  * window sets from the settings; the frame blurs less than the panel.
  */
-html[data-effects] .app-frame {
+html[data-wallpaper] .app-frame {
   background: color-mix(in oklab, var(--frame-tint) var(--glass-frame, 64%), transparent);
   -webkit-backdrop-filter: blur(calc(var(--glass-blur, 32px) * 0.6)) saturate(1.1);
   backdrop-filter: blur(calc(var(--glass-blur, 32px) * 0.6)) saturate(1.1);
 }
-html[data-effects] .app-panel {
+html[data-wallpaper] .app-panel {
   background: color-mix(in oklab, var(--panel) var(--glass-panel, 90%), transparent);
   -webkit-backdrop-filter: blur(var(--glass-blur, 32px)) saturate(1.1);
   backdrop-filter: blur(var(--glass-blur, 32px)) saturate(1.1);
@@ -378,24 +378,24 @@ html[data-effects] .app-panel {
 html[data-tuning] [data-slot="dialog-overlay"] {
   opacity: 0;
 }
-html[data-effects] [data-slot="dialog-content"],
-html[data-effects] [data-slot="alert-dialog-content"],
-html[data-effects] [data-slot="popover-content"],
-html[data-effects] [data-slot="dropdown-menu-content"],
-html[data-effects] [data-slot="context-menu-content"],
-html[data-effects] [data-slot="select-content"] {
+html[data-wallpaper] [data-slot="dialog-content"],
+html[data-wallpaper] [data-slot="alert-dialog-content"],
+html[data-wallpaper] [data-slot="popover-content"],
+html[data-wallpaper] [data-slot="dropdown-menu-content"],
+html[data-wallpaper] [data-slot="context-menu-content"],
+html[data-wallpaper] [data-slot="select-content"] {
   -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(14px);
 }
-html[data-effects] .signal-row {
+html[data-wallpaper] .signal-row {
   transition: box-shadow 0.25s ease, background-color 150ms ease;
 }
-html[data-effects] .signal-row:hover {
+html[data-wallpaper] .signal-row:hover {
   box-shadow:
     inset 0 0 0 1px color-mix(in oklch, var(--signal) 22%, transparent),
     0 0 24px -10px color-mix(in oklch, var(--signal) 45%, transparent);
 }
-html[data-effects] .signal-dot {
+html[data-wallpaper] .signal-dot {
   animation: signal-blink 1.6s ease-in-out infinite;
 }
 @keyframes signal-blink {
@@ -407,7 +407,7 @@ html[data-effects] .signal-dot {
   [data-slot][data-state="open"] {
     animation-timing-function: ease-out;
   }
-  html[data-effects] .signal-dot {
+  html[data-wallpaper] .signal-dot {
     animation: none;
   }
 }

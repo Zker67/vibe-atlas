@@ -30,7 +30,7 @@
 | 流程图位置 | `canvas`、`setCanvas`、`clearCanvas` | `canvas(projectId)` 是项目里存过位置的改进点（`CanvasSpot`），没列出的由流程图自动排。`setCanvas(projectId, spots)` 一次存多条，不属于这个项目的（比如刚被删掉的）跳过，坐标超出 ±10⁷ 报错；`clearCanvas(projectId, ids)` 忘掉这些位置。只有主窗口的流程图用，**不发** `changed` |
 | 总览 | `overview` | 由改进点即时汇总，不单独存储 |
 | 搜索 | `allItems`、`searchNotes` | 命令面板用，都只读。`allItems()` 是所有组织所有项目的改进点（不带备注，不含回收站），顺序同 `items`，前端拿来匹配标题；`searchNotes(query)` 按空格拆词，返回备注里每个词都出现的改进点（ASCII 不分大小写，不含回收站），按最近改动排，最多 30 条，每条是 `NoteHit` |
-| 设置 | `settings`、`setShortcut`、`setBossKey`、`pauseShortcut`、`setTheme`、`setEffects`、`setBackground`、`setShareLinks`、`setTrashDays`、`setCurrentProject`、`setCurrentOrg`、`openDataFolder` | 新快捷键注册失败时保留原来的；快速记录和老板键不能相同；`setBossKey("")` 清除老板键；`pauseShortcut` 在录制新快捷键时临时释放两个全局快捷键；`setTrashDays` 只收 `0`（一直保留）、`7`、`30`、`90`，改短时立刻清理超期的条目 |
+| 设置 | `settings`、`setShortcut`、`setBossKey`、`pauseShortcut`、`setTheme`、`setShareLinks`、`setTrashDays`、`setCurrentProject`、`setCurrentOrg`、`openDataFolder` | 新快捷键注册失败时保留原来的；快速记录和老板键不能相同；`setBossKey("")` 清除老板键；`pauseShortcut` 在录制新快捷键时临时释放两个全局快捷键；`setTrashDays` 只收 `0`（一直保留）、`7`、`30`、`90`，改短时立刻清理超期的条目 |
 | 背景与透明度 | `chooseWallpaper`、`clearWallpaper`、`setWallpaperLook`、`setGlass`、`setWindowOpacity`、`previewWindowOpacity` | `chooseWallpaper` 打开系统的选择文件窗口，取消时返回原设置；图片只收 PNG、JPG、WebP、GIF、BMP，最大 20 MB，并按内容校验类型。数值超出范围时由 Go 限制到范围内。`previewWindowOpacity` 只改窗口，不保存 |
 | 检查更新 | `updateState`、`checkForUpdates`、`installUpdate`、`setUpdateCheck` | 在 [`updates.go`](../updates.go)。`checkForUpdates` 是用户手动检查：不能自动更新的版本报「不能自动更新」，检查失败报「检查更新失败：<原因>」（网络问题和 5xx 先自动重试，共 3 次）。`setUpdateCheck(check, hours)`：`check` 为 `off` / `launch` / `interval`，`hours` 只收 `1`、`6`、`24`（不论哪种方式都保存），立刻生效。`installUpdate` 立刻返回，在后台下载、校验签名、替换，经 `updateChanged` 报告进度，装好后自动重启；还没找到新版本时报错 |
 | 快速记录 | `captureItem`、`openCapture`、`hideCapture`、`showMain` | `captureItem` 同 `createItem`，并记住这次的项目；小窗会一起传可选的 `note`、`deeplink`、`status`。`openCapture(projectId, moduleId, status)` 是队列分组的 `+`：呼出小窗并预设项目、模块（`0` 为未分类）和状态（`""` 当作 `todo`，其他未知状态报错），项目不存在时报错 |
@@ -63,7 +63,7 @@
 | `Dep` | `fromId`（前置，先做的那条）、`toId`（等它的那条）、`createdAt` |
 | `CanvasSpot` | `itemId`、`x`、`y`：方块左上角在流程图上的坐标（像素） |
 | `TrashEntry` | `id`（条目的 id）、`batch`（同一次删除的条目相同）、`deletedAt`、`item`（删除时的 `Item`，`parentId` 是当时的上级）、`lifted`（当时上移的子改进点条数） |
-| `Settings` | `shortcut`、`defaultShortcut`、`shortcutError`、`bossKey`（老板键，默认 `""` 即不设置）、`bossKeyError`、`theme`、`effects`（视觉效果，默认 `false`）、`background`（`grid` / `waves`，默认 `grid`）、`wallpaper`、`glass`、`windowOpacity`（40–100，默认 100）、`shareLinks`（子改进点沿用上级的链接，默认 `true`）、`sessionSource`（会话来源，`""` / `claude` / `codex` / `codeg`，默认 `""`）、`trashDays`（回收站保留天数，`0` 是一直保留，默认 `30`）、`attachMode`（粘贴和拖入的文件，`copy` 另存到软件 / `link` 原地引用，默认 `copy`）、`updateCheck`（自动检查更新，`off` / `launch` / `interval`，默认 `launch`）、`updateInterval`（定时检查的间隔小时数，`1` / `6` / `24`，默认 `24`）、`lookDefaults`、`dataDir`、`currentProjectId`、`currentOrgId`（主窗口的当前组织，没设过或已删除时是「个人」） |
+| `Settings` | `shortcut`、`defaultShortcut`、`shortcutError`、`bossKey`（老板键，默认 `""` 即不设置）、`bossKeyError`、`theme`、`wallpaper`、`glass`、`windowOpacity`（40–100，默认 100）、`shareLinks`（子改进点沿用上级的链接，默认 `true`）、`sessionSource`（会话来源，`""` / `claude` / `codex` / `codeg`，默认 `""`）、`trashDays`（回收站保留天数，`0` 是一直保留，默认 `30`）、`attachMode`（粘贴和拖入的文件，`copy` 另存到软件 / `link` 原地引用，默认 `copy`）、`updateCheck`（自动检查更新，`off` / `launch` / `interval`，默认 `launch`）、`updateInterval`（定时检查的间隔小时数，`1` / `6` / `24`，默认 `24`）、`lookDefaults`、`dataDir`、`currentProjectId`、`currentOrgId`（主窗口的当前组织，没设过或已删除时是「个人」） |
 | `StorageUsage` | `total`；`parts`（`StoragePart`：`kind` 为 `database` / `images` / `files` / `wallpapers` / `other`，`bytes`，`count` 是图片张数或附件文件个数）；`reclaim`（`Reclaim`：没人引用的 `count`、`bytes`，下一轮会删的 `readyCount`、`readyBytes`，还在保护期里的最早什么时候能删 `nextAt`，没有时为 `0`）；`databaseFree`（空页数 × 页大小）；`graceMinutes`（保护期，60）；`lastClean` |
 | `CleanResult` | `at`（本次运行还没清理过时为 `0`）、`deleted`、`freed`（字节）、`manual`（用户点的）、`skipped`（读不到草稿，没有删除） |
 | `Attached` | `items`（`AttachedItem`）、`problems`（没能添加的文件和原因，写给用户看的） |
@@ -91,7 +91,7 @@ SQLite 文件，表结构在 [`internal/store/store.go`](../internal/store/store
 | `trash` | 回收站：删除时的整行内容，加上 `batch`、`deleted_at`、`item_id`（恢复时用回这个 id；新改进点的 id 跳过回收站里的，所以不会被占用）、当时的上级 `parent_id` 和它的 `parent_created`（创建时间，分辨后来占用同一 id 的条目）、在同级里的位置 `place`、`lifted`（上移的子改进点）和 `carried`（它带着完成的条目），后两项是 `{"id","created"}` 的 JSON 列表；`deps` 是它的前置和后续（`{"id","created","next"}`，`next` 为真表示对方等它），`canvas_x`、`canvas_y` 是它在流程图上的位置（没存过时为空）。删除项目时一起删除；模块、上级不设外键，恢复时检查还在不在 |
 | `item_deps` | 前置：`to_id` 等 `from_id`，`(from_id, to_id)` 是主键，两条不能相同；两头外键级联删除（彻底删除改进点或删除项目时一起删掉）。同一个项目、不绕圈、不是上下级由 `internal/store/deps.go` 在建立时检查 |
 | `item_canvas` | 改进点在流程图上的位置（`x`、`y`，像素），外键级联删除；移到其他项目时清掉 |
-| `settings` | 键值对：快捷键、主题、视觉效果、背景图片的文件名和显示方式、毛玻璃、窗口不透明度、当前项目、当前组织、上次快速记录的项目、回收站保留天数、自动检查更新的方式和间隔 |
+| `settings` | 键值对：快捷键、主题、背景图片的文件名和显示方式、毛玻璃、窗口不透明度、当前项目、当前组织、上次快速记录的项目、回收站保留天数、自动检查更新的方式和间隔 |
 
 连接参数：外键开启、WAL、`synchronous=FULL`，单连接。
 

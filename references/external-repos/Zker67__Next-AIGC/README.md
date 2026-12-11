@@ -2,7 +2,7 @@
 
 - 仓库：[github.com/Zker67/Next-AIGC](https://github.com/Zker67/Next-AIGC)（私有，用户本人的项目，本地在指挥室的 `Next-AIGC/`）
 - 参考时的 commit：`374b650`（2026-11-06），访问日期 2026-11-07
-- 许可：用户本人的代码；其中 React Bits 组件是 MIT + Commons Clause（见 [src/components/react-bits/LICENSE.md](../../../src/components/react-bits/LICENSE.md)）
+- 许可：用户本人的代码；其中 React Bits 组件是 MIT + Commons Clause（曾随代码拷入，2026-12-11 删除动态背景时一起删除）
 
 ## 为什么参考
 
@@ -16,9 +16,9 @@
 | `--glass-shadow` 顶边内高光 | 弹窗、菜单、下拉的阴影 |
 | `.engine-chip` / `.signal-dot` / `.meta-mono` | `.signal-chip`（按类型色）/ `.signal-dot` / `.meta-mono` |
 | `--spring-pop` / `--spring-dialog` | 菜单和对话框打开时的缓动 |
-| `.glass` 的 `backdrop-filter` | 只在视觉效果打开时生效，用在框架、内容面板和弹窗上 |
-| `.signal-frame` 悬停辉光 | `.signal-row`，只在视觉效果打开时生效 |
-| `features/theme/background-layer.tsx` 的动态背景和错误边界 | `src/components/effects/effects-layer.tsx`，只取 `DotGrid`、`PatternWaves` 两种 |
+| `.glass` 的 `backdrop-filter` | 只在显示背景图片时生效，用在框架、内容面板和弹窗上 |
+| `.signal-frame` 悬停辉光 | `.signal-row`，只在显示背景图片时生效 |
+| `features/theme/background-layer.tsx` 的动态背景和错误边界 | 曾取 `DotGrid`、`PatternWaves` 两种；2026-12-11 删除（被毛玻璃挡住看不出来，却占显卡），见 [删除计划](../../../plans/2026-12-11-remove-moving-background/00-overview.md) |
 
 ## 未采纳
 

@@ -1,9 +1,9 @@
 import { useEffect } from "react";
-import { AudioWaveform, CircleOff, Grip, ImagePlus, Info, RotateCcw, Trash2 } from "lucide-react";
+import { ImagePlus, Info, RotateCcw, Trash2 } from "lucide-react";
 import { cn } from "cn";
-import { Atlas, type Background, type Glass, type Settings, type WallpaperLook } from "@/mygo";
+import { Atlas, type Glass, type Settings, type WallpaperLook } from "@/mygo";
 import { run } from "@/lib/api";
-import { decorated } from "@/lib/look";
+import { wallpaperShown } from "@/lib/look";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
@@ -11,26 +11,11 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useAtlas } from "@/state/atlas";
 import { SettingCard } from "./setting-card";
 
-// The look of the main window in 设置 → 外观, under the theme: the moving
-// background, the picture, the frosted glass and the opacity of the whole
-// window. Options show only once they can do something: the picture's once
-// there is one, the glass's once something is behind it. A slider shows its
-// change at once, while it is dragged, and saves it once let go.
-
-type MotionChoice = "off" | Background;
-
-const MOTIONS: { value: MotionChoice; label: string; icon: typeof Grip }[] = [
-  { value: "off", label: "无", icon: CircleOff },
-  { value: "grid", label: "点阵网格", icon: Grip },
-  { value: "waves", label: "点阵信号", icon: AudioWaveform },
-];
-
-/** Turns the moving background off, or on with the one picked. */
-async function chooseMotion(choice: MotionChoice): Promise<Settings> {
-  if (choice === "off") return Atlas.setEffects(false);
-  await Atlas.setBackground(choice);
-  return Atlas.setEffects(true);
-}
+// The look of the main window in 设置 → 外观, under the theme: the
+// picture, the frosted glass and the opacity of the whole window. Options
+// show only once they can do something: the picture's once there is one,
+// the glass's once the picture shows. A slider shows its change at once,
+// while it is dragged, and saves it once let go.
 
 /** Saves a change, and shows the settings Go has; after a failure, the ones it kept. */
 function save(call: Promise<Settings>) {
@@ -124,17 +109,16 @@ const sameLook = (a: WallpaperLook, b: WallpaperLook) =>
 /** The look's settings, after the theme in 设置 → 外观. */
 export function LookSettings({ settings }: { settings: Settings }) {
   useTuningEnds();
-  const behind = decorated(settings);
+  const behind = wallpaperShown(settings.wallpaper);
   return (
     <>
-      <MotionSetting settings={settings} />
       <WallpaperSetting settings={settings} />
       {behind ? (
         <GlassSetting settings={settings} />
       ) : (
         <p className="flex items-center gap-1.5 px-1 text-xs text-muted-foreground">
           <Info className="size-3.5 shrink-0" />
-          打开动态背景或设置背景图片后，可以调毛玻璃。
+          显示背景图片后，可以调毛玻璃。
         </p>
       )}
       <WindowOpacitySetting settings={settings} />
@@ -144,30 +128,6 @@ export function LookSettings({ settings }: { settings: Settings }) {
 
 /** A part of a card that shows only on demand, fading in. */
 const APPEAR = "animate-in duration-200 fade-in-0 slide-in-from-top-1";
-
-function MotionSetting({ settings }: { settings: Settings }) {
-  return (
-    <SettingCard title="动态背景" description="会增加显卡占用。有背景图片时叠在图片上面。">
-      <ToggleGroup
-        type="single"
-        variant="outline"
-        size="sm"
-        className="self-start"
-        value={settings.effects ? settings.background : "off"}
-        onValueChange={(v) => {
-          if (v) save(chooseMotion(v as MotionChoice));
-        }}
-      >
-        {MOTIONS.map((m) => (
-          <ToggleGroupItem key={m.value} value={m.value}>
-            <m.icon />
-            {m.label}
-          </ToggleGroupItem>
-        ))}
-      </ToggleGroup>
-    </SettingCard>
-  );
-}
 
 /** Changes how the picture shows; saves it when commit is set. */
 function setLook(patch: Partial<WallpaperLook>, commit: boolean) {
@@ -194,7 +154,7 @@ function WallpaperSetting({ settings }: { settings: Settings }) {
       title="背景图片"
       description={
         w.url
-          ? "就算不开动态背景，框架和内容面板也会变成毛玻璃。"
+          ? "显示时，框架和内容面板会变成毛玻璃。"
           : "放在主窗口背后。PNG、JPG、WebP、GIF 或 BMP，不超过 20 MB。"
       }
       action={w.url && look.enabled && !sameLook(look, defaults) && <ResetButton onClick={() => setLook({ ...defaults, enabled: true }, true)} />}

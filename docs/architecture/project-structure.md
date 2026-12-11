@@ -103,12 +103,11 @@
 | `src/state/` | Zustand 状态：数据加载与修改、对话框、会话链接对应的会话名、检查更新、侧栏是否收起 |
 | `src/components/app/` | 业务组件：顶栏和组织切换（`org-switcher.tsx`）、侧栏、项目头部、队列、详情（含前置 / 后续）、总览、设置、对话框、项目 / 模块 / 组织弹窗和图标选择、选择会话、agent 图标、新版本提示、文字和图片的右键菜单 |
 | `src/components/flow/` | 流程图：自建画布（视口、卡片、连线、手势、右键菜单、操作说明、撤回），按需加载 |
-| `src/components/effects/` | 主窗口背后的背景图片和动态背景，打开其中之一后才加载 |
-| `src/components/react-bits/` | React Bits 组件源码（上游原样，带许可证） |
+| `src/components/wallpaper/` | 主窗口背后的背景图片，显示图片时才加载 |
 | `src/components/editor/` | Markdown 即时预览编辑器（CodeMirror 6）：划词格式工具栏、图片卡片和大图预览、网络图片的占位卡片、文件附件卡片、表格的渲染和编辑辅助 |
 | `src/components/ui/` | shadcn/ui 生成的基础组件 |
 | `src/lib/` | 工具：调用与报错、按键、时间、主题、类型和状态的文案与图标、项目和模块图标的取值、子改进点的树、前置、流程图的几何和排布、会话链接的格式 |
-| `src/index.css` | 主题色、类型色、框架与内容面板、视觉效果和毛玻璃的 CSS、编辑器样式 |
+| `src/index.css` | 主题色、类型色、框架与内容面板、毛玻璃等视觉效果的 CSS、编辑器样式 |
 
 各目录职责的细节见 [src/README.md](../../src/README.md)。
 

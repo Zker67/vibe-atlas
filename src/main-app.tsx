@@ -3,7 +3,7 @@ import { Plus, RefreshCw, TriangleAlert } from "lucide-react";
 import { useDefaultLayout } from "react-resizable-panels";
 import appIcon from "@/assets/app-icon.png";
 import { isComposing, isTypingTarget, overlayOpen } from "@/lib/keys";
-import { applyGlass, decorated } from "@/lib/look";
+import { applyGlass, wallpaperShown } from "@/lib/look";
 import { useEntrance } from "@/lib/motion";
 import { Button } from "@/components/ui/button";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
@@ -60,9 +60,8 @@ import { openHelp, openSettings, togglePalette, useDialogs } from "@/state/dialo
 import { toggleSidebar } from "@/state/sidebar";
 import type { Project } from "@/mygo";
 
-// The effects load only once there is something behind the window: a
-// moving background or a picture (设置 → 外观).
-const EffectsLayer = lazy(() => import("@/components/effects/effects-layer"));
+// The picture behind the window loads only once there is one (设置 → 外观).
+const WallpaperLayer = lazy(() => import("@/components/wallpaper/wallpaper-layer"));
 // The flow chart loads the first time it opens.
 const FlowView = lazy(() => import("@/components/flow/flow-view"));
 // The command palette, with its pinyin, loads the first time it opens.
@@ -79,7 +78,7 @@ export function MainApp() {
     void init();
   }, []);
   useShortcuts();
-  const effects = useEffects();
+  const wallpaper = useWallpaper();
   // Once opened, the palette stays mounted, to open again at once.
   const paletteOpen = useDialogs((s) => s.palette);
   const [palette, setPalette] = useState(false);
@@ -95,7 +94,7 @@ export function MainApp() {
         <TitleBar />
         <div className="flex min-h-0 flex-1">
           <Sidebar />
-          {/* The gutter is bare ground (the frame's color with effects off); no
+          {/* The gutter is bare ground (the frame's color without a picture); no
               blur of its own, so the panel's frosts the background itself. */}
           <div className="flex min-w-0 flex-1 pr-2 pb-2">
             <main className="app-panel flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl">
@@ -126,9 +125,9 @@ export function MainApp() {
           </div>
         </div>
       </div>
-      {effects && (
+      {wallpaper && (
         <Suspense fallback={null}>
-          <EffectsLayer />
+          <WallpaperLayer />
         </Suspense>
       )}
       <ProjectDialog />
@@ -211,20 +210,19 @@ function LoadError({ message }: { message: string }) {
 }
 
 /**
- * Whether something is behind the window, a moving background or a
- * picture; html[data-effects] turns on the CSS of the effects, the frosted
- * glass as the user set it.
+ * Whether a picture is behind the window; html[data-wallpaper] turns on the
+ * CSS effects, the frosted glass as the user set it.
  */
-function useEffects(): boolean {
-  const effects = useAtlas((s) => (s.settings ? decorated(s.settings) : false));
+function useWallpaper(): boolean {
+  const shown = useAtlas((s) => (s.settings ? wallpaperShown(s.settings.wallpaper) : false));
   const glass = useAtlas((s) => s.settings?.glass);
   useEffect(() => {
-    document.documentElement.toggleAttribute("data-effects", effects);
-  }, [effects]);
+    document.documentElement.toggleAttribute("data-wallpaper", shown);
+  }, [shown]);
   useEffect(() => {
     if (glass) applyGlass(glass);
   }, [glass]);
-  return effects;
+  return shown;
 }
 
 // ---- Keys ----

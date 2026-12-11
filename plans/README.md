@@ -46,6 +46,7 @@ plans/
 
 | 计划 | 内容 | 状态 |
 |---|---|---|
+| [2026-12-11-remove-moving-background](./2026-12-11-remove-moving-background/00-overview.md) | 删除动态背景（点阵网格 / 点阵信号）：去掉设置、绑定、React Bits 组件和 `ogl` 依赖；毛玻璃、悬停辉光、圆点闪烁只在显示背景图片时生效，`components/effects/`、`html[data-effects]` 改按背景图片命名；旧的 `effects`、`background` 设置行用 `once` 一次性删掉，不升结构版本 | `[partial]`：已实现，检查通过，等用户验收 |
 | [2026-12-11-scheduled-items](./2026-12-11-scheduled-items/00-overview.md) | 改进点定时提醒：新增第四种状态「定时（`scheduled`）」，支持单次设定开启时间、到点标为「已到点」并发送系统桌面通知（点击直达）与软件内高亮/稍后提醒，覆盖单项目队列/详情与侧栏/全部项目跨项目角标；迁移 11（结构版本 12）重建 `items` 表加 `scheduled_at` / `reminded_at`；循环与 AI 自动化留作后续扩展 | `[partial]`：已实现，检查通过，等用户验收 |
 | [2026-12-06-chores](./2026-12-06-chores/00-overview.md) | 杂务：每个组织内置一个放项目外事情的特殊项目（`kind = 'chores'`），侧栏固定一行，不能删、可改名换图标，没有阶段和文件夹；迁移 10（结构版本 11）重建 `projects`，名称唯一改成部分唯一索引；「全部项目」不算它为项目、算它的改进点；删除组织时杂务并进「个人」的杂务（模块按名称合并）；冒烟测试加杂务的检查；第二轮把「全部项目」「杂务」挪到「项目」标题上方单独成组、杂务空队列换文案 | `[done]`：随 0.10.0、0.10.1 发布，用户已验收 |
 | [2026-12-02-quick-add](./2026-12-02-quick-add/00-overview.md) | 增强新增体验：队列分组标题右边的 `+` 打开快速记录并预设项目、模块和状态（新增 `OpenCapture`，`createItem` 可带 `status`）；小窗底栏显示和切换组织（`Ctrl+O`）、标题行的状态胶囊；队列底部输入框 `Shift+Enter` 展开 Markdown 备注和链接；冒烟测试 `sectionAdd` | `[partial]`：随 0.9.5 发布，检查通过，等用户验收 |

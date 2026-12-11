@@ -49,7 +49,7 @@ type Wallpaper struct {
 }
 
 // Glass is the frosted glass of the main window's frame (title bar and
-// sidebar) and of its content panel, over a background or a picture. It
+// sidebar) and of its content panel, over the picture. It
 // does not change the opacity of the whole window (WindowOpacity).
 type Glass struct {
 	// Blur of the content panel, 0 to 60 px; the frame blurs 60 % of it.
