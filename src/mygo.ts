@@ -990,7 +990,7 @@ export const Atlas = {
   copyImage: bind<[string], void>("Atlas.CopyImage", (name: string) => [name]),
   /**
    * CopyItem copies an item's title and notes, with the items under it, as
-   * Markdown, to paste to an AI.
+   * Markdown, to paste to an AI; ItemsText has it, under its project.
    */
   copyItem: bind<[number], void>("Atlas.CopyItem", (id: number) => [id]),
   /**

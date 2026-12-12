@@ -88,12 +88,39 @@ func TestItemsTextJoinsInOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "地图边界\n\n穿墙\n\n---\n\n武器手感\n\n- [ ] 切枪卡一帧"
+	want := "项目：规则恐怖\n\n地图边界\n\n穿墙\n\n---\n\n武器手感\n\n- [ ] 切枪卡一帧"
 	if got != want {
 		t.Fatalf("ItemsText =\n%s\nwant\n%s", got, want)
 	}
-	if got, _ := ItemsText(db, []int64{a.ID}); got != "切枪卡一帧" {
+	if got, _ := ItemsText(db, []int64{a.ID}); got != "项目：规则恐怖\n\n切枪卡一帧" {
 		t.Fatalf("ItemsText of one = %q", got)
+	}
+
+	// A project bound to a folder gives its path too.
+	dir := t.TempDir()
+	if _, err := db.SetProjectFolder(p.ID, dir); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := ItemsText(db, []int64{a.ID}); got != "项目：规则恐怖\n路径："+dir+"\n\n切枪卡一帧" {
+		t.Fatalf("ItemsText with a folder = %q", got)
+	}
+
+	// Items of two projects: each under its own project.
+	q, err := db.CreateProject("像素农场")
+	if err != nil {
+		t.Fatal(err)
+	}
+	z, err := db.CreateItem(store.NewItem{ProjectID: q.ID, Title: "浇水"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err = ItemsText(db, []int64{a.ID, z.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = "项目：规则恐怖\n路径：" + dir + "\n\n切枪卡一帧\n\n---\n\n项目：像素农场\n\n浇水"
+	if got != want {
+		t.Fatalf("ItemsText of two projects =\n%s\nwant\n%s", got, want)
 	}
 	if _, err := ItemsText(db, []int64{x.ID, 9999}); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("missing item: %v", err)

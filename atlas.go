@@ -1096,27 +1096,27 @@ func ItemText(it store.Item, descendants []store.Item) string {
 }
 
 // CopyItem copies an item's title and notes, with the items under it, as
-// Markdown, to paste to an AI.
+// Markdown, to paste to an AI; ItemsText has it, under its project.
 func (a *Atlas) CopyItem(id int64) error {
-	db, err := a.store()
-	if err != nil {
-		return err
+	return a.CopyItems([]int64{id})
+}
+
+// ProjectHeader is the head of what copying items puts on the clipboard:
+// the project's name and, when it is bound to one, its folder, so the AI
+// knows which project it is and where to work.
+func ProjectHeader(p store.Project) string {
+	h := "项目：" + p.Name
+	if p.FolderPath != "" {
+		h += "\n路径：" + p.FolderPath
 	}
-	it, err := db.Item(id)
-	if err != nil {
-		return err
-	}
-	descendants, err := db.Descendants(id)
-	if err != nil {
-		return err
-	}
-	mygo.Clipboard.WriteText(withLocalPaths(ItemText(it, descendants), a.app.dataDir))
-	return nil
+	return h
 }
 
 // ItemsText is what copying the items ids puts on the clipboard: each one
-// as ItemText has it, in their order, apart by a rule. One under another
-// of ids shows only in that one's list.
+// as ItemText has it, in their order, apart by a rule, under the
+// ProjectHeader of its project — once at the top when they are all in one
+// project, as they are from a queue. One under another of ids shows only
+// in that one's list.
 func ItemsText(db *store.Store, ids []int64) (string, error) {
 	type entry struct {
 		it          store.Item
@@ -1143,13 +1143,34 @@ func ItemsText(db *store.Store, ids []int64) (string, error) {
 		}
 		entries = append(entries, entry{it, descendants})
 	}
+	headers := map[int64]string{}
+	for _, e := range entries {
+		if _, ok := headers[e.it.ProjectID]; ok {
+			continue
+		}
+		p, err := db.Project(e.it.ProjectID)
+		if err != nil {
+			return "", err
+		}
+		headers[e.it.ProjectID] = ProjectHeader(p)
+	}
+	one := len(headers) == 1
 	parts := make([]string, 0, len(entries))
 	for _, e := range entries {
-		if !under[e.it.ID] {
-			parts = append(parts, ItemText(e.it, e.descendants))
+		if under[e.it.ID] {
+			continue
 		}
+		text := ItemText(e.it, e.descendants)
+		if !one {
+			text = headers[e.it.ProjectID] + "\n\n" + text
+		}
+		parts = append(parts, text)
 	}
-	return strings.Join(parts, "\n\n---\n\n"), nil
+	text := strings.Join(parts, "\n\n---\n\n")
+	if one && len(parts) > 0 {
+		text = headers[entries[0].it.ProjectID] + "\n\n" + text
+	}
+	return text, nil
 }
 
 // CopyItems copies the items ids, as ItemsText has them, to paste to an

@@ -460,7 +460,7 @@ function DetailSection() {
           more={["会话链接显示成图标和会话名。", "子改进点没有自己的链接时沿用上级的，可以在设置中关闭。"]}
         />
         <Feature icon={Copy} title="复制给 AI" summary={<>按 <K>C</K> 复制标题和备注，粘贴给 AI 即可。</>}>
-          有子改进点时，附上它们的清单和各自的备注。
+          开头带上项目名，绑定了文件夹时还有它的完整路径；有子改进点时，附上它们的清单和各自的备注。
         </Feature>
         <Feature icon={NotebookPen} title="备注" summary="支持 Markdown 格式。">
           点 <Ui>备注</Ui> 右边的展开按钮进入沉浸式编辑（见「Markdown 备注」一节），按 <K>Esc</K> 关闭。
