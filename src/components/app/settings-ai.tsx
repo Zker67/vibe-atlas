@@ -1,36 +1,33 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   BookOpen,
+  Check,
   Copy,
   Eye,
   FolderLock,
   History,
   KeyRound,
   Layers,
-  PencilLine,
   Plug,
-  PowerOff,
   ShieldCheck,
   TerminalSquare,
+  Trash2,
+  X,
   type LucideIcon,
 } from "lucide-react";
 import { Atlas, type MCPStatus, type Scope, type Settings, type Tier } from "@/mygo";
 import { run, runOk } from "@/lib/api";
+import { MCP_ABILITIES, TIERS, tierAllows, tierInfo } from "@/lib/labels";
+import { cn } from "@/lib/utils";
 import { copyText } from "@/components/editor/live-preview";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useAtlas } from "@/state/atlas";
 import { askConfirm, openAiChanges, openHelp } from "@/state/dialogs";
 import { AgentIcon } from "./agent-icon";
+import { Bullets } from "./bullets";
 import { SettingCard } from "./setting-card";
 import { toast } from "sonner";
-
-const TIERS: { value: Tier; label: string; icon: LucideIcon; hint: string }[] = [
-  { value: "off", label: "关闭", icon: PowerOff, hint: "不开放给 AI" },
-  { value: "read", label: "只读", icon: Eye, hint: "AI 能看所有项目和改进点，不能改" },
-  { value: "edit", label: "可改内容", icon: PencilLine, hint: "还能记改进点、改标题和备注、改项目说明，不能改状态和阶段、不能删除" },
-  { value: "full", label: "完全", icon: ShieldCheck, hint: "还能改状态、阶段和名称，把改进点移进回收站" },
-];
 
 const SCOPES: { value: Scope; label: string; icon: LucideIcon; hint: string }[] = [
   { value: "all", label: "全部项目", icon: Layers, hint: "AI 能改所有组织的项目" },
@@ -62,9 +59,9 @@ export function AiPanel({ settings }: { settings: Settings }) {
     const next = v as Tier;
     if (tier === "off") {
       askConfirm({
-        title: `让 AI 通过 MCP 使用 Vibe Atlas（${TIERS.find((t) => t.value === next)!.label}）？`,
-        description:
-          "连上的 AI（如 Claude Code、Codex）会读到所有组织的项目和改进点；按这个权限，还能替你记录和修改。AI 的每次改动都会记下来，并在界面上标出来；删除只会进回收站；你正在编辑的备注 AI 改不了。随时可以在这里关闭。",
+        title: "让 AI 通过 MCP 使用 Vibe Atlas？",
+        description: "连上的 AI 软件（如 Claude Code、Codex）按这个权限读写 Vibe Atlas。",
+        body: <TierConsent tier={next} />,
         confirmText: "开启",
         onConfirm: () => saveTier(next),
       });
@@ -74,10 +71,7 @@ export function AiPanel({ settings }: { settings: Settings }) {
   };
   return (
     <>
-      <SettingCard
-        title="AI 接入（MCP）"
-        description="开启后，Claude Code、Codex 等 AI 编程软件可以通过 MCP 读取项目、知道你正在做的事，并按权限替你记录和修改。AI 会先读到 Vibe Atlas 的设计理念和规则。只在本机开放，带 token 校验。"
-      >
+      <SettingCard title="AI 接入（MCP）" description="让 Claude Code、Codex 等 AI 编程软件读写 Vibe Atlas。只在本机开放，带 token 校验。">
         <ToggleGroup type="single" variant="outline" size="sm" className="self-start" value={tier} onValueChange={pick}>
           {TIERS.map((t) => (
             <ToggleGroupItem key={t.value} value={t.value} title={t.hint}>
@@ -86,7 +80,11 @@ export function AiPanel({ settings }: { settings: Settings }) {
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
-        <p className="text-xs text-muted-foreground">{TIERS.find((t) => t.value === tier)!.hint}</p>
+        {tier === "off" ? (
+          <p className="text-xs text-muted-foreground">{tierInfo(tier).hint}</p>
+        ) : (
+          <TierAbilities tier={tier} className="rounded-md bg-muted/50 px-3 py-2.5 text-xs" />
+        )}
       </SettingCard>
       {tier !== "off" && <ScopeCard scope={settings.mcpScope} canWrite={tier !== "read"} />}
       {tier !== "off" && <ConnectCard status={status} />}
@@ -113,13 +111,87 @@ export function AiPanel({ settings }: { settings: Settings }) {
   );
 }
 
+/** What a tier lets AI apps do, and what not: a check or a cross a line. */
+export function TierAbilities({ tier, className }: { tier: Tier; className?: string }) {
+  return (
+    <ul className={cn("flex flex-col gap-1.5", className)}>
+      {MCP_ABILITIES.map((a) => {
+        const ok = tierAllows(tier, a.need);
+        return (
+          <li key={a.label} className={cn("flex items-start gap-2", !ok && "text-muted-foreground/70")}>
+            {ok ? (
+              <Check aria-hidden className="mt-0.5 size-3.5 shrink-0 text-done" />
+            ) : (
+              <X aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+            )}
+            <span>
+              <span className="sr-only">{ok ? "能" : "不能"}：</span>
+              {a.label}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** What opening Vibe Atlas to AI apps at a tier means, for the confirm. */
+function TierConsent({ tier }: { tier: Tier }) {
+  const info = tierInfo(tier);
+  return (
+    <div className="flex flex-col gap-4">
+      <ConsentBlock
+        title="AI 能做的"
+        aside={
+          <span className="flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium">
+            <info.icon className="size-3" />
+            {info.label}
+          </span>
+        }
+      >
+        <TierAbilities tier={tier} />
+      </ConsentBlock>
+      <ConsentBlock title="你始终掌控">
+        {tier === "read" ? (
+          <ConsentLine icon={Eye}>AI 只能看，不会改动任何内容</ConsentLine>
+        ) : (
+          <>
+            <ConsentLine icon={History}>每次改动都有记录，界面上会标出来，可以撤回</ConsentLine>
+            <ConsentLine icon={Trash2}>删除只会进回收站</ConsentLine>
+            <ConsentLine icon={ShieldCheck}>你正在编辑的备注和项目说明，AI 改不了</ConsentLine>
+          </>
+        )}
+      </ConsentBlock>
+      <p className="text-xs text-muted-foreground">可以随时在 设置 → AI 接入 关闭。</p>
+    </div>
+  );
+}
+
+function ConsentBlock({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-2">
+      <h3 className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
+        {title}
+        {aside}
+      </h3>
+      <div className="flex flex-col gap-1.5">{children}</div>
+    </section>
+  );
+}
+
+function ConsentLine({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) {
+  return (
+    <p className="flex items-start gap-2">
+      <Icon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+      <span>{children}</span>
+    </p>
+  );
+}
+
 /** Which projects AI apps may change: a guard, chosen while they may change any. */
 function ScopeCard({ scope, canWrite }: { scope: Scope; canWrite: boolean }) {
   return (
-    <SettingCard
-      title="写入范围"
-      description="防止 AI 改错项目的护栏，不是安全边界：本机上能读到 token 的程序照样能连。按 AI 软件启动时所在的文件夹判断，在没绑定项目的文件夹里打开的对话什么都改不了；读不受影响。"
-    >
+    <SettingCard title="写入范围" description="防止 AI 改错项目。只管改，不管读。">
       <ToggleGroup
         type="single"
         variant="outline"
@@ -136,7 +208,18 @@ function ScopeCard({ scope, canWrite }: { scope: Scope; canWrite: boolean }) {
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
-      <p className="text-xs text-muted-foreground">{canWrite ? SCOPES.find((s) => s.value === scope)!.hint : "只读权限下 AI 什么都不能改，用不到写入范围"}</p>
+      {canWrite ? (
+        <Bullets
+          items={[
+            SCOPES.find((s) => s.value === scope)!.hint,
+            scope === "folder" && "按 AI 软件启动时所在的文件夹认项目",
+            scope === "folder" && "在没绑定项目的文件夹里打开的对话，什么都改不了",
+            "这是护栏，不是安全边界：本机上能读到 token 的程序照样能连",
+          ]}
+        />
+      ) : (
+        <p className="text-xs text-muted-foreground">只读权限下 AI 什么都不能改，用不到写入范围</p>
+      )}
     </SettingCard>
   );
 }
@@ -173,56 +256,80 @@ function ConnectCard({ status }: { status: MCPStatus | null }) {
       live = false;
     };
   }, [client, http]);
-  const hint =
-    client === "json" && !http ? "粘贴进 AI 软件的 MCP 配置（多数软件用这个格式）。" : http ? "直接连 HTTP 地址时用；内含 token，不要发给别人。" : "在终端里运行一次。";
+  const command = !http && client !== "json";
   return (
     <SettingCard
       title="接入 AI 软件"
-      description="推荐用命令接入：AI 软件会启动 Vibe Atlas 程序本身做转接，Vibe Atlas 没开时会在托盘里静默启动，不用管端口和 token。"
+      description="推荐用命令接入：Vibe Atlas 没开时会在托盘里静默启动，不用管端口和 token。"
     >
-      <div className="flex flex-wrap items-center gap-2">
-        <ToggleGroup
-          type="single"
-          variant="outline"
-          size="sm"
-          value={http ? "" : client}
-          onValueChange={(v) => {
-            if (!v) return;
-            setClient(v as Client);
-            setHttp(false);
-          }}
-        >
-          {CLIENTS.map((c) => (
-            <ToggleGroupItem key={c.value} value={c.value}>
-              {c.agent ? <AgentIcon agent={c.agent} /> : <Plug />}
-              {c.label}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
-        <Button variant="ghost" size="sm" className="ml-auto text-muted-foreground" aria-pressed={http} onClick={() => setHttp((h) => !h)}>
-          <TerminalSquare />
-          {http ? "返回推荐方式" : "HTTP 方式"}
-        </Button>
-      </div>
-      <div className="group relative">
-        <pre className="max-h-40 overflow-auto rounded-md bg-muted/60 px-3 py-2.5 pr-10 font-mono text-xs leading-relaxed break-all whitespace-pre-wrap select-text">
-          {text || " "}
-        </pre>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className="absolute top-1.5 right-1.5"
-          aria-label="复制"
-          title="复制"
-          disabled={!text}
-          onClick={() => void copyText(text).then((ok) => ok && toast.success("已复制"))}
-        >
-          <Copy />
-        </Button>
-      </div>
-      <p className="text-xs text-muted-foreground">{hint}</p>
+      <ol className="flex flex-col gap-3.5">
+        <ConnectStep n={1} title={http ? "直接连 HTTP 地址" : "选你用的 AI 软件"}>
+          <div className="flex flex-wrap items-center gap-2">
+            <ToggleGroup
+              type="single"
+              variant="outline"
+              size="sm"
+              value={http ? "" : client}
+              onValueChange={(v) => {
+                if (!v) return;
+                setClient(v as Client);
+                setHttp(false);
+              }}
+            >
+              {CLIENTS.map((c) => (
+                <ToggleGroupItem key={c.value} value={c.value}>
+                  {c.agent ? <AgentIcon agent={c.agent} /> : <Plug />}
+                  {c.label}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+            <Button variant="ghost" size="sm" className="ml-auto text-muted-foreground" aria-pressed={http} onClick={() => setHttp((h) => !h)}>
+              <TerminalSquare />
+              {http ? "返回推荐方式" : "HTTP 方式"}
+            </Button>
+          </div>
+        </ConnectStep>
+        <ConnectStep n={2} title={command ? "复制下面的命令" : http ? "复制地址和请求头" : "复制下面的配置"}>
+          <div className="group relative">
+            <pre className="max-h-40 overflow-auto rounded-md bg-muted/60 px-3 py-2.5 pr-10 font-mono text-xs leading-relaxed break-all whitespace-pre-wrap select-text">
+              {text || " "}
+            </pre>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="absolute top-1.5 right-1.5"
+              aria-label="复制"
+              title="复制"
+              disabled={!text}
+              onClick={() => void copyText(text).then((ok) => ok && toast.success("已复制"))}
+            >
+              <Copy />
+            </Button>
+          </div>
+          {http && <p className="text-xs text-muted-foreground">内含 token，不要发给别人。</p>}
+        </ConnectStep>
+        <ConnectStep n={3} title={command ? "在终端里运行一次" : "粘贴进 AI 软件的 MCP 配置"}>
+          {client === "json" && !http && <p className="text-xs text-muted-foreground">多数 AI 软件用这个格式。</p>}
+        </ConnectStep>
+        <ConnectStep n={4} title="回到这里确认">
+          <p className="text-xs text-muted-foreground">在下面的「连接状态」里看到它，就是连上了。</p>
+        </ConnectStep>
+      </ol>
       {status?.dev && <p className="text-xs text-feature">这是开发版：它的数据和安装版分开，接入的也是开发版的数据。</p>}
     </SettingCard>
+  );
+}
+
+/** A step of connecting an AI app: its number and what to do, then what it needs. */
+function ConnectStep({ n, title, children }: { n: number; title: string; children?: ReactNode }) {
+  return (
+    <li className="flex flex-col gap-2">
+      <span className="flex items-center gap-2 text-sm">
+        <span className="meta-mono grid size-5 shrink-0 place-items-center rounded-full bg-muted text-xs text-foreground">{n}</span>
+        {title}
+      </span>
+      {children && <div className="flex flex-col gap-2 pl-7">{children}</div>}
+    </li>
   );
 }
 

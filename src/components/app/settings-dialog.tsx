@@ -43,6 +43,7 @@ import { useAtlas } from "@/state/atlas";
 import { openHelp, openSettings, showSettingsTab, useDialogs, type SettingsTab } from "@/state/dialogs";
 import { checkForUpdates, installUpdate, RELEASES_URL, useUpdates } from "@/state/updates";
 import { AgentIcon } from "./agent-icon";
+import { Bullets } from "./bullets";
 import { LookSettings } from "./look-settings";
 import { AiPanel } from "./settings-ai";
 import { SettingCard } from "./setting-card";
@@ -194,16 +195,7 @@ function ItemsPanel({ settings }: { settings: Settings }) {
           />
         }
       />
-      <SettingCard
-        title="会话来源"
-        description={
-          <>
-            选一个之后，链接旁边多出「选择会话」，列出这个软件在本机的会话，选中就填进链接。粘贴的会话链接按链接类型读取名称，不受此设置影响；所有会话都只读，不会改动。
-            <br />
-            Claude Code 的会话由本软件运行 claude --desktop --resume 在 Claude 桌面版里打开。
-          </>
-        }
-      >
+      <SettingCard title="会话来源" description="选一个之后，链接旁边多出「选择会话」，列出这个软件在本机的会话，选中就填进链接。">
         <ToggleGroup
           type="single"
           variant="outline"
@@ -223,6 +215,17 @@ function ItemsPanel({ settings }: { settings: Settings }) {
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
+        <Bullets
+          items={[
+            settings.sessionSource && "所有会话都只读，不会改动。",
+            settings.sessionSource === "claude" && (
+              <>
+                Claude Code 的会话由本软件运行 <code className="font-mono">claude --desktop --resume</code>，在 Claude 桌面版里打开。
+              </>
+            ),
+            "粘贴的会话链接按链接类型读取名称，不受这个设置影响。",
+          ]}
+        />
       </SettingCard>
     </>
   );
@@ -266,10 +269,7 @@ function DataPanel({ settings }: { settings: Settings }) {
   return (
     <>
       <StorageCard />
-      <SettingCard
-        title="粘贴和拖入的文件"
-        description="另存到软件：复制一份到数据文件夹，原文件移走或删掉也不受影响；超过 20 MB 的文件和文件夹仍然原地引用。原地引用：只记下文件的位置，不占软件的空间。插入以后可以在文件卡片的右键菜单里改。图片总是另存。"
-      >
+      <SettingCard title="粘贴和拖入的文件" description="粘贴或拖进备注的文件，是复制一份，还是只记位置。图片总是另存。">
         <ToggleGroup
           type="single"
           variant="outline"
@@ -289,6 +289,13 @@ function DataPanel({ settings }: { settings: Settings }) {
             原地引用
           </ToggleGroupItem>
         </ToggleGroup>
+        <Bullets
+          items={
+            settings.attachMode === "copy"
+              ? ["复制一份到数据文件夹，原文件移走或删掉也不受影响。", "超过 20 MB 的文件和文件夹，仍然原地引用。", "插入以后，可以在文件卡片的右键菜单里改。"]
+              : ["只记下文件的位置，不占软件的空间。", "插入以后，可以在文件卡片的右键菜单里改。"]
+          }
+        />
       </SettingCard>
       <SettingCard title="数据文件夹">
         <p className="selectable rounded-md bg-muted px-2.5 py-2 font-mono text-xs break-all">{settings.dataDir}</p>
@@ -299,10 +306,7 @@ function DataPanel({ settings }: { settings: Settings }) {
           </Button>
         </div>
       </SettingCard>
-      <SettingCard
-        title="回收站保留多久"
-        description="删除的改进点先进回收站，超过这个天数后自动彻底删除。改短以后，已经超过的会立刻删除。选「一直保留」时，只有手动彻底删除或清空回收站才会删除。"
-      >
+      <SettingCard title="回收站保留多久" description="删除的改进点先进回收站，超过这个天数后自动彻底删除。">
         <ToggleGroup
           type="single"
           variant="outline"
@@ -319,6 +323,9 @@ function DataPanel({ settings }: { settings: Settings }) {
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
+        <Bullets
+          items={[settings.trashDays === 0 ? "只有手动彻底删除或清空回收站时才会删除。" : "改短以后，已经超过天数的会立刻删除。"]}
+        />
       </SettingCard>
     </>
   );
@@ -329,6 +336,12 @@ const UPDATE_CHECKS: { value: UpdateCheck; label: string }[] = [
   { value: "launch", label: "启动时检查" },
   { value: "interval", label: "定时检查" },
 ];
+
+const UPDATE_CHECK_HINTS: Record<UpdateCheck, string> = {
+  off: "只在上面的「版本」里手动检查。",
+  launch: "每次打开 Vibe Atlas 几秒后检查一次。",
+  interval: "启动时检查一次，之后按间隔检查。",
+};
 
 const UPDATE_INTERVALS: { value: number; label: string }[] = [
   { value: 1, label: "每小时" },
@@ -397,10 +410,7 @@ function UpdatesPanel({ settings }: { settings: Settings }) {
           </Button>
         </div>
       </SettingCard>
-      <SettingCard
-        title="自动检查更新"
-        description="启动时检查：每次打开 Vibe Atlas 几秒后检查一次。定时检查：启动时检查一次，之后按间隔检查。不自动检查：只在这里手动检查。发现新版本时右下角提示，点「去更新」才下载。"
-      >
+      <SettingCard title="自动检查更新" description="发现新版本时右下角提示，点「去更新」才下载。">
         <ToggleGroup
           type="single"
           variant="outline"
@@ -437,6 +447,7 @@ function UpdatesPanel({ settings }: { settings: Settings }) {
             </ToggleGroup>
           </div>
         )}
+        <Bullets items={[UPDATE_CHECK_HINTS[settings.updateCheck]]} />
       </SettingCard>
     </>
   );

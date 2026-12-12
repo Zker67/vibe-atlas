@@ -17,11 +17,12 @@ export function ConfirmDialog() {
   const request = useDialogs((s) => s.confirm);
   return (
     <AlertDialog open={!!request} onOpenChange={(open) => !open && closeConfirm()}>
-      <AlertDialogContent>
+      <AlertDialogContent className={request?.body ? "data-[size=default]:sm:max-w-md" : undefined}>
         <AlertDialogHeader>
           <AlertDialogTitle>{request?.title}</AlertDialogTitle>
           {request?.description && <AlertDialogDescription>{request.description}</AlertDialogDescription>}
         </AlertDialogHeader>
+        {request?.body && <div className="text-sm">{request.body}</div>}
         <AlertDialogFooter>
           <AlertDialogCancel>取消</AlertDialogCancel>
           <AlertDialogAction

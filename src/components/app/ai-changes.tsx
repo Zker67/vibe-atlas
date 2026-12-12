@@ -12,15 +12,22 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { useAtlas } from "@/state/atlas";
 import { askConfirm, closeAiChanges, useDialogs, type AiChangesRequest } from "@/state/dialogs";
 import { AgentIcon } from "./agent-icon";
+import { Bullets } from "./bullets";
 import { OrgIcon, ProjectIcon } from "./entity-icon";
 import { aiClientName } from "./item-marks";
 import { agentOf } from "./settings-ai";
 import { toast } from "sonner";
 
-/** The reasons of issues, each once, at most three. */
-function reasons(issues: { reason: string }[]): string {
+/** The reasons of issues, each once, at most three; then how many in all, when more. */
+function reasonList(issues: { reason: string }[]): string[] {
   const unique = [...new Set(issues.map((i) => i.reason))];
-  return unique.slice(0, 3).join("；") + (unique.length > 3 ? ` 等 ${unique.length} 处` : "");
+  return unique.length > 3 ? [...unique.slice(0, 3), `等 ${unique.length} 处`] : unique;
+}
+
+function reasons(issues: { reason: string }[]): string {
+  const list = reasonList(issues);
+  const more = list.length > 3 ? ` ${list.pop()!}` : "";
+  return list.join("；") + more;
 }
 
 function report(res: UndoResult) {
@@ -41,7 +48,8 @@ async function undo(call: (force: boolean) => Promise<UndoResult>) {
   }
   askConfirm({
     title: "AI 改过之后，这里又被改过",
-    description: `${reasons(res.conflicts)}。仍然撤回，会用 AI 改之前的内容覆盖这些地方。`,
+    description: "仍然撤回，会用 AI 改之前的内容覆盖下面这些地方。",
+    body: <Bullets items={reasonList(res.conflicts)} className="text-sm text-foreground" />,
     confirmText: "仍然撤回",
     destructive: true,
     onConfirm: async () => {
@@ -55,7 +63,13 @@ function undoSession(group: Group) {
   const left = group.entries.filter((e) => !e.undoneAt).length;
   askConfirm({
     title: `撤回这次会话的 ${left} 处改动？`,
-    description: `${aiClientName(group.client)} 在这次连接里做的改动，会从最后一处开始依次撤回：改过的内容改回去，新建的改进点移进回收站，移进回收站的放回原处。`,
+    description: `${aiClientName(group.client)} 在这次连接里做的改动，会从最后一处开始依次撤回：`,
+    body: (
+      <Bullets
+        items={["改过的内容改回去", "新建的改进点移进回收站", "移进回收站的放回原处"]}
+        className="text-sm text-foreground"
+      />
+    ),
     confirmText: "撤回",
     onConfirm: () => undo((force) => Atlas.undoAISession(group.session, force)),
   });

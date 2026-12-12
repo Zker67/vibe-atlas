@@ -489,6 +489,32 @@ html[data-wallpaper] .signal-dot {
   }
 }
 
+/*
+ * The folded details of 使用说明 (<details class="help-more">). They slide open
+ * only where the WebView can animate to height auto; elsewhere, as in older
+ * WKWebView, they just open.
+ */
+@supports (interpolate-size: allow-keywords) and selector(::details-content) {
+  .help-more {
+    interpolate-size: allow-keywords;
+  }
+  .help-more::details-content {
+    height: 0;
+    overflow: clip;
+    transition:
+      height 200ms ease,
+      content-visibility 200ms allow-discrete;
+  }
+  .help-more[open]::details-content {
+    height: auto;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .help-more::details-content {
+      transition: none;
+    }
+  }
+}
+
 /* While a row of the queue, a project or a module is dragged, the pointer holds it everywhere. */
 html.dragging-rows,
 html.dragging-rows * {

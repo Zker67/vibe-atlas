@@ -1,9 +1,13 @@
+import type { ReactNode } from "react";
 import { create } from "zustand";
 import type { Module, Org, Project } from "@/mygo";
 
 export interface ConfirmRequest {
   title: string;
+  /** One or two sentences: what confirming does. */
   description?: string;
+  /** Lists and the like, under the description, when a sentence is not enough. */
+  body?: ReactNode;
   confirmText?: string;
   destructive?: boolean;
   onConfirm(): void | Promise<void>;

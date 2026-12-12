@@ -6,15 +6,19 @@ import {
   CirclePause,
   Circle,
   Clock,
+  Eye,
   FlaskConical,
   Hammer,
   Lightbulb,
   NotebookPen,
+  PencilLine,
+  PowerOff,
   Rocket,
+  ShieldCheck,
   Sparkles,
   type LucideIcon,
 } from "lucide-react";
-import type { ItemStatus, ItemType, ProjectStage } from "@/mygo";
+import type { ItemStatus, ItemType, ProjectStage, Tier } from "@/mygo";
 
 export interface TypeInfo {
   value: ItemType;
@@ -84,6 +88,45 @@ export const STAGES: StageInfo[] = [
 export function stageInfo(s: ProjectStage): StageInfo {
   return STAGES.find((x) => x.value === s) ?? STAGES[1]!;
 }
+
+export interface TierInfo {
+  value: Tier;
+  label: string;
+  icon: LucideIcon;
+  /** One line, for the tier's button. */
+  hint: string;
+}
+
+/** How far AI apps may go through MCP, in the order each allows more. */
+export const TIERS: TierInfo[] = [
+  { value: "off", label: "关闭", icon: PowerOff, hint: "不开放给 AI" },
+  { value: "read", label: "只读", icon: Eye, hint: "AI 只能看，不能改" },
+  { value: "edit", label: "可改内容", icon: PencilLine, hint: "还能记录和修改内容，不能改状态、阶段，不能删除" },
+  { value: "full", label: "完全", icon: ShieldCheck, hint: "还能改状态、阶段和名称，把改进点移进回收站" },
+];
+
+export function tierInfo(t: Tier): TierInfo {
+  return TIERS.find((x) => x.value === t) ?? TIERS[0]!;
+}
+
+const tierRank = (t: Tier) => TIERS.findIndex((i) => i.value === t);
+
+/** Whether tier t lets AI apps do what needs tier need. */
+export function tierAllows(t: Tier, need: Tier): boolean {
+  return t !== "off" && tierRank(t) >= tierRank(need);
+}
+
+/**
+ * What AI apps may do, each with the least tier it needs; the one list the
+ * consent, 设置 → AI 接入 and 使用说明 show. Keep it as internal/mcp/tier.go.
+ */
+export const MCP_ABILITIES: { label: string; need: Tier }[] = [
+  { label: "看所有组织的项目、改进点、备注和总览", need: "read" },
+  { label: "记新的改进点，改标题、类型、备注和链接", need: "edit" },
+  { label: "补项目说明、建模块、设前置，移到其他模块或项目", need: "edit" },
+  { label: "改状态和定时，改项目阶段和名称", need: "full" },
+  { label: "把改进点移进回收站", need: "full" },
+];
 
 /** The name the pages give items without a module. */
 export const UNSORTED = "未分类";
