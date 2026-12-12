@@ -67,6 +67,13 @@ type Backend interface {
 	// (kind "note") or the description of project id (kind
 	// "description") in a window now.
 	Editing(kind string, id int64) bool
-	// RecordAIChange keeps a change an AI app made.
+	// RecordAIChange keeps a change an AI app made, in the transaction of
+	// Atomic the change is made in: it fails outside one.
 	RecordAIChange(d store.AIChangeDraft) error
+
+	// Atomic runs fn with a Backend whose every read and change is one
+	// transaction: all kept when fn returns nil, none when it fails. The
+	// windows learn of the changes once they are kept. fn does the
+	// database's work only: the app's other calls wait until it returns.
+	Atomic(fn func(Backend) error) error
 }

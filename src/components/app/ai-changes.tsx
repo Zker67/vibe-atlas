@@ -106,6 +106,7 @@ function AiChanges({ request }: { request: AiChangesRequest }) {
     void Atlas.aiChanges({
       projectId: project === ALL ? 0 : Number(project),
       session: "",
+      agentSession: "",
       target: target?.target ?? "",
       targetId: target?.targetId ?? 0,
       limit: 0,

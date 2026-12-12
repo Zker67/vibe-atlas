@@ -19,15 +19,17 @@ import (
 
 // mcpChecks are the checks of smokeMCP, each true when it passed.
 var mcpChecks = []string{"served", "bridged", "guided", "context", "created", "shown", "marked", "started", "editingRefused",
-	"prompted", "logged", "undone", "off"}
+	"prompted", "logged", "undone", "atomic", "deduped", "reconnected", "off"}
 
 // smokeMCP turns AI access on from the page, then connects as an AI app
 // would: the built program started with the argument mcp, on stdio. It
 // reads the context, records an item into the open project, which the
 // queue shows with the mark of an AI change, starts it, is refused the
 // notes the user writes in, gets the wrap_up prompt with what it did, sees
-// its changes in 改动记录 and the start undone from there, and finds MCP
-// gone once the page turns it off.
+// its changes in 改动记录 and the start undone from there. A change whose
+// second part fails leaves nothing; the same item recorded again is
+// refused; a conversation with a session goes on after the page turns MCP
+// off and on again. Last, it finds MCP gone once the page turns it off.
 func (a *app) smokeMCP(main *mygo.Window) (map[string]any, error) {
 	out := map[string]any{}
 	fail := func(check string) (map[string]any, error) {
@@ -169,14 +171,68 @@ func (a *app) smokeMCP(main *mygo.Window) (map[string]any, error) {
 	out["logged"] = len(texts) == 2 && texts[0] == "开始「"+title+"」" && texts[1] == "新建「"+title+"」"
 	out["undone"] = logged["undone"] == float64(1) && logged["conflicts"] == float64(0) && logged["mark"] != ""
 	out["undoMark"] = logged["mark"]
+
+	// The notes go in, then the module fails: neither stays, nor a record.
+	db, err := a.atlas.store()
+	if err != nil {
+		return out, err
+	}
+	_, msg = call("update_item", map[string]any{"id": id, "note": "AI 补充", "module": "不存在的模块"})
+	after, err := db.Item(int64(id))
+	out["atomic"] = msg != "" && err == nil && after.Note == "" && after.AIChange != nil && after.AIChange.Action == "create_items"
+
+	// Recorded again, as after a lost answer: refused, still one.
+	_, msg = call("create_items", map[string]any{"project": "冒烟测试项目", "items": []map[string]any{{"title": title, "type": "bug"}}})
+	same := 0
+	if all, err := db.AllItems(); err == nil {
+		for _, x := range all {
+			if x.Title == title {
+				same++
+			}
+		}
+	}
+	out["deduped"] = strings.Contains(msg, mcp.CodeDuplicate) && same == 1
+
+	// A conversation that speaks the protocol with sessions, through its
+	// own bridge: MCP off and on again in between, the next call gets
+	// through.
+	legacy, err := sdk.NewClient(&sdk.Implementation{Name: "smoke-test-legacy", Version: "1"}, nil).
+		Connect(ctx, &sdk.CommandTransport{Command: exec.Command(exe, "mcp")}, &sdk.ClientSessionOptions{ProtocolVersion: "2025-11-25"})
+	if err != nil {
+		out["legacyError"] = err.Error()
+		return fail("reconnected")
+	}
+	defer legacy.Close()
+	first, firstErr := legacy.CallTool(ctx, &sdk.CallToolParams{Name: "get_context"})
+	if _, err := mygo.EvalAs[any](main.Page(), `
+		await mygo.call("Atlas.SetMCPTier", "off");
+		return (await mygo.call("Atlas.SetMCPTier", "full")).mcpTier;
+	`); err != nil {
+		return out, err
+	}
+	again, againErr := legacy.CallTool(ctx, &sdk.CallToolParams{Name: "get_context"})
+	out["reconnected"] = firstErr == nil && !first.IsError && againErr == nil && !again.IsError
+	if againErr != nil {
+		out["reconnectError"] = againErr.Error()
+	}
+	// Where it serves now, to find it closed once turned off.
+	if info, err = mcp.ReadInfo(a.dataDir); err != nil {
+		return out, err
+	}
+	port := info.Port
+
 	if _, err := mygo.EvalAs[any](main.Page(), `
 		await mygo.call("Atlas.DeleteItem", `+jsonString(id)+`);
 		return (await mygo.call("Atlas.SetMCPTier", "off")).mcpTier;
 	`); err != nil {
 		return out, err
 	}
-	port := info.Port
-	info, _ = mcp.ReadInfo(a.dataDir)
+	for i := 0; i < 50; i++ {
+		if info, err = mcp.ReadInfo(a.dataDir); err == nil && !info.Enabled {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 	conn, dialErr := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), time.Second)
 	if conn != nil {
 		conn.Close()

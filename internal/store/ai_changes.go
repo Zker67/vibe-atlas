@@ -25,9 +25,13 @@ type AIChangeDraft struct {
 	// updated_at (moving, prerequisites), the time it was made.
 	At     int64
 	Client string
-	// Session is the MCP session the app made it in, which groups the
-	// changes of one conversation; "" when unknown.
+	// Session is the connection the app made it in, which groups its
+	// changes in 改动记录: the bridge process, or the MCP session of an app
+	// connected over HTTP; "" when unknown.
 	Session string
+	// AgentSession is the app's own conversation, as a link of
+	// internal/sessions, when the app told it; else "".
+	AgentSession string
 	// PrevAt is the target's updated_at before the change, which undoing it
 	// puts back; 0 for a target it made or one without updated_at.
 	PrevAt int64
@@ -80,8 +84,8 @@ func (s *Store) RecordAIChange(d AIChangeDraft) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Exec(`INSERT INTO ai_changes (at, source, client, session, prev_at, action, target, target_id, project_id, before, after)
-		VALUES (?, 'mcp', ?, ?, ?, ?, ?, ?, ?, ?, ?)`, d.At, d.Client, d.Session, d.PrevAt, d.Action, d.Target, d.TargetID, d.ProjectID, before, after)
+	_, err = s.conn().Exec(`INSERT INTO ai_changes (at, source, client, session, agent_session, prev_at, action, target, target_id, project_id, before, after)
+		VALUES (?, 'mcp', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, d.At, d.Client, d.Session, d.AgentSession, d.PrevAt, d.Action, d.Target, d.TargetID, d.ProjectID, before, after)
 	return err
 }
 
@@ -97,14 +101,14 @@ func marshalFields(v any) (string, error) {
 // milliseconds.
 func (s *Store) AIChangeCount(since int64) (int, error) {
 	var n int
-	err := s.db.QueryRow(`SELECT COUNT(*) FROM ai_changes WHERE at >= ?`, since).Scan(&n)
+	err := s.conn().QueryRow(`SELECT COUNT(*) FROM ai_changes WHERE at >= ?`, since).Scan(&n)
 	return n, err
 }
 
 // PurgeAIChangesBefore deletes the changes made before t, in Unix
 // milliseconds, and returns how many.
 func (s *Store) PurgeAIChangesBefore(t int64) (int, error) {
-	res, err := s.db.Exec(`DELETE FROM ai_changes WHERE at < ?`, t)
+	res, err := s.conn().Exec(`DELETE FROM ai_changes WHERE at < ?`, t)
 	if err != nil {
 		return 0, err
 	}

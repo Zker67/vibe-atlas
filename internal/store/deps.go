@@ -20,7 +20,7 @@ type Dep struct {
 // Deps returns the prerequisites between the items of a project, the
 // oldest first.
 func (s *Store) Deps(projectID int64) ([]Dep, error) {
-	return depsIn(s.db, projectID)
+	return depsIn(s.conn(), projectID)
 }
 
 type rowsQueryer interface {
@@ -124,7 +124,7 @@ func clipTitle(title string) string {
 // RemoveDep makes toID no longer wait for fromID. Removing one that is
 // not there does nothing.
 func (s *Store) RemoveDep(fromID, toID int64) error {
-	_, err := s.db.Exec(`DELETE FROM item_deps WHERE from_id = ? AND to_id = ?`, fromID, toID)
+	_, err := s.conn().Exec(`DELETE FROM item_deps WHERE from_id = ? AND to_id = ?`, fromID, toID)
 	return err
 }
 

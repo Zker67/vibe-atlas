@@ -5,7 +5,7 @@ package store
 // change recorded (which undoing it puts back) that contains sub, for
 // example to find the pictures still referred to.
 func (s *Store) TextsWith(sub string) ([]string, error) {
-	rows, err := s.db.Query(`SELECT note FROM items WHERE instr(note, ?1) > 0
+	rows, err := s.conn().Query(`SELECT note FROM items WHERE instr(note, ?1) > 0
 		UNION ALL SELECT note FROM trash WHERE instr(note, ?1) > 0
 		UNION ALL SELECT description FROM projects WHERE instr(description, ?1) > 0
 		UNION ALL SELECT icon FROM projects WHERE instr(icon, ?1) > 0

@@ -24,6 +24,11 @@ export interface AIChangeEntry {
   client: string;
   /** Session groups the changes of one connection; "" when unknown. */
   session: string;
+  /**
+   * AgentSession is the AI app's conversation, as a link of
+   * internal/sessions; "" when the app did not tell it.
+   */
+  agentSession: string;
   action: string;
   target: string;
   targetId: number;
@@ -51,6 +56,8 @@ export interface AIChangeEntry {
 export interface AIChangeFilter {
   projectId: number;
   session: string;
+  /** AgentSession picks the changes of one conversation of an AI app. */
+  agentSession: string;
   /** Target and TargetID pick the changes of one item or project. */
   target: string;
   targetId: number;
@@ -605,6 +612,14 @@ export interface Reclaim {
   nextAt: number;
 }
 
+/**
+ * Scope is which projects AI apps may change, set in 设置 → AI 接入 below
+ * the tier. A guard against an AI app going to the wrong project, not a
+ * boundary: a program on this machine that reads the token connects as it
+ * likes.
+ */
+export type Scope = "all" | "folder";
+
 /** Session is one conversation with an agent. */
 export interface Session {
   /**
@@ -716,6 +731,13 @@ export interface Settings {
    * box), read, edit or full.
    */
   mcpTier: Tier;
+  /**
+   * MCPScope is which projects AI apps may change: all (out of the box),
+   * or folder, the project of the folder the AI app works in and the
+   * chores of its organization. A guard against going to the wrong
+   * project, not a boundary.
+   */
+  mcpScope: Scope;
 }
 
 /** Source identifies a local session store; the picker selects one source. */
@@ -1173,7 +1195,9 @@ export const Atlas = {
   readClipboard: bind<[], ClipboardContent>("Atlas.ReadClipboard", () => []),
   /**
    * RegenerateMCPToken makes a new token for the HTTP endpoint: what used
-   * the old one must be set up again. The stdio bridge reads it by itself.
+   * the old one must be set up again. The stdio bridge reads it by itself:
+   * the app refuses the old token, and the bridge, reading mcp.json again,
+   * carries on with the new one, its conversation open.
    */
   regenerateMCPToken: bind<[], void>("Atlas.RegenerateMCPToken", () => []),
   /** RemoveDep makes the item toID no longer wait for the item fromID. */
@@ -1295,6 +1319,12 @@ export const Atlas = {
    * fails, none changes.
    */
   setItemsType: bind<[number[], ItemType], Item[]>("Atlas.SetItemsType", (ids: number[], itemType: ItemType) => [ids, itemType]),
+  /**
+   * SetMCPScope sets which projects AI apps may change: all (out of the
+   * box), or folder, the project of the folder the AI app works in and the
+   * chores of its organization. It holds from their next call on.
+   */
+  setMCPScope: bind<[Scope], Settings>("Atlas.SetMCPScope", (scope: Scope) => [scope]),
   /**
    * SetMCPTier sets how far AI apps may go: off (out of the box), read,
    * edit or full. Off, the app serves no MCP.

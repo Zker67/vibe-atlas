@@ -57,7 +57,7 @@ func scanOrg(row scanner) (Org, error) {
 // Orgs returns every organization: 个人 first, then the others in the order
 // they were added.
 func (s *Store) Orgs() ([]Org, error) {
-	rows, err := s.db.Query(`SELECT ` + orgColumns + ` FROM orgs ORDER BY id`)
+	rows, err := s.conn().Query(`SELECT ` + orgColumns + ` FROM orgs ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -75,7 +75,7 @@ func (s *Store) Orgs() ([]Org, error) {
 
 // Org returns the organization with id.
 func (s *Store) Org(id int64) (Org, error) {
-	return orgIn(s.db, id)
+	return orgIn(s.conn(), id)
 }
 
 func orgIn(q queryer, id int64) (Org, error) {

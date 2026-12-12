@@ -40,6 +40,48 @@ type Atlas struct {
 	// editingKey; AI apps may not change it meanwhile (mcp_host.go).
 	editMu  sync.Mutex
 	editing map[string]time.Time
+
+	// tx is set on an Atlas atomic made: what to do once its transaction
+	// commits. nil on the app's own.
+	tx *atlasTx
+}
+
+// atlasTx is what an Atlas made by atomic does once its transaction
+// commits, instead of right away: tell the windows about the projects that
+// changed, dismiss the notifications of items and wake the scheduler. The
+// windows would fetch the data before it is there, and a rollback undoes
+// what they were to learn of.
+type atlasTx struct {
+	// parent is the Atlas atomic was called on.
+	parent   *Atlas
+	projects []int64 // changed, 0 for the list of projects
+	dismiss  []int64
+	wake     bool
+}
+
+// atomic runs fn with an Atlas whose every change is in one transaction:
+// kept when fn returns nil, none of it when fn fails. The windows learn of
+// the changes once they are kept, each project once. fn may only do the
+// database's work: the app's other calls wait until it returns.
+func (a *Atlas) atomic(fn func(tx *Atlas) error) error {
+	db, err := a.store()
+	if err != nil {
+		return err
+	}
+	pending := &atlasTx{parent: a}
+	if err := db.Atomic(func(sdb *store.Store) error {
+		return fn(&Atlas{app: a.app, db: sdb, tx: pending})
+	}); err != nil {
+		return err
+	}
+	a.changedAll(pending.projects)
+	if len(pending.dismiss) > 0 {
+		a.dismissNotifications(pending.dismiss...)
+	}
+	if pending.wake {
+		a.wakeScheduler()
+	}
+	return nil
 }
 
 // Changed is broadcast to every window after projects, modules or items
@@ -170,6 +212,11 @@ type Settings struct {
 	// MCPTier is how far AI apps may go through MCP: off (out of the
 	// box), read, edit or full.
 	MCPTier mcp.Tier `json:"mcpTier"`
+	// MCPScope is which projects AI apps may change: all (out of the box),
+	// or folder, the project of the folder the AI app works in and the
+	// chores of its organization. A guard against going to the wrong
+	// project, not a boundary.
+	MCPScope mcp.Scope `json:"mcpScope"`
 }
 
 // Keys of the settings table.
@@ -211,8 +258,15 @@ func (a *Atlas) setStore(db *store.Store) {
 // changed tells every window that a project's modules or items changed,
 // or the list of projects when projectID is 0.
 func (a *Atlas) changed(projectID int64) {
-	_ = Changed.Broadcast(Change{ProjectID: projectID})
+	if a.tx != nil {
+		a.tx.projects = append(a.tx.projects, projectID)
+		return
+	}
+	broadcastChanged(Change{ProjectID: projectID})
 }
+
+// broadcastChanged sends Changed to every window; tests watch it.
+var broadcastChanged = func(c Change) { _ = Changed.Broadcast(c) }
 
 // do runs fn with the store, then tells the windows about the change to
 // projectID when fn succeeded.
@@ -606,12 +660,20 @@ func (a *Atlas) DueItems() ([]store.DueItem, error) {
 }
 
 func (a *Atlas) dismissNotifications(ids ...int64) {
+	if a.tx != nil {
+		a.tx.dismiss = append(a.tx.dismiss, ids...)
+		return
+	}
 	if a.app != nil && a.app.sched != nil {
 		a.app.sched.dismiss(ids...)
 	}
 }
 
 func (a *Atlas) wakeScheduler() {
+	if a.tx != nil {
+		a.tx.wake = true
+		return
+	}
 	if a.app != nil && a.app.sched != nil {
 		a.app.sched.triggerCheck()
 	}
@@ -1245,6 +1307,7 @@ func (a *Atlas) Settings() (Settings, error) {
 	s.CurrentProjectID = a.settingID(db, keyCurrentProject)
 	s.CurrentOrgID = a.currentOrg(db)
 	s.MCPTier = mcpTier(db)
+	s.MCPScope = mcpScope(db)
 	return s, nil
 }
 

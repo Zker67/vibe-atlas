@@ -45,7 +45,7 @@ func scanTrash(row scanner) (TrashEntry, error) {
 // Trash returns the items in the trash of every project, the last deleted
 // first.
 func (s *Store) Trash() ([]TrashEntry, error) {
-	rows, err := s.db.Query(`SELECT ` + trashColumns + ` FROM trash t ORDER BY t.deleted_at DESC, t.id DESC`)
+	rows, err := s.conn().Query(`SELECT ` + trashColumns + ` FROM trash t ORDER BY t.deleted_at DESC, t.id DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -64,7 +64,7 @@ func (s *Store) Trash() ([]TrashEntry, error) {
 // TrashCount returns how many items the trash holds.
 func (s *Store) TrashCount() (int, error) {
 	var n int
-	err := s.db.QueryRow(`SELECT COUNT(*) FROM trash`).Scan(&n)
+	err := s.conn().QueryRow(`SELECT COUNT(*) FROM trash`).Scan(&n)
 	return n, err
 }
 
@@ -395,7 +395,7 @@ func (s *Store) PurgeTrash(ids []int64) error {
 // EmptyTrash deletes every entry of the trash for good and returns how
 // many there were.
 func (s *Store) EmptyTrash() (int, error) {
-	res, err := s.db.Exec(`DELETE FROM trash`)
+	res, err := s.conn().Exec(`DELETE FROM trash`)
 	if err != nil {
 		return 0, err
 	}
@@ -406,7 +406,7 @@ func (s *Store) EmptyTrash() (int, error) {
 // PurgeTrashBefore deletes for good the entries of the trash deleted
 // before cutoff, in Unix milliseconds, and returns how many.
 func (s *Store) PurgeTrashBefore(cutoff int64) (int, error) {
-	res, err := s.db.Exec(`DELETE FROM trash WHERE deleted_at < ?`, cutoff)
+	res, err := s.conn().Exec(`DELETE FROM trash WHERE deleted_at < ?`, cutoff)
 	if err != nil {
 		return 0, err
 	}

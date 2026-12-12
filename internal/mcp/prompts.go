@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -30,11 +31,14 @@ func (s *Service) setPrompts(t Tier) {
 	s.server.AddPrompt(&sdk.Prompt{
 		Name:  promptStartNext,
 		Title: "开始下一条",
-		Description: "从 Vibe Atlas 里挑下一条要做的改进点：列出进行中和可以开始的，让用户选定，" +
+		Description: "从 Vibe Atlas 里挑下一条要做的改进点：列出进行中和没被前置挡住的待办，让用户选定，" +
 			"再把它标为进行中并整理成可以直接开工的提示词。",
 		Arguments: []*sdk.PromptArgument{{Name: "project", Title: "项目",
 			Description: "项目 id、名称或文件夹路径；不填就用当前文件夹对应的项目，再不行用 Vibe Atlas 里打开的项目。"}},
 	}, func(_ context.Context, req *sdk.GetPromptRequest) (*sdk.GetPromptResult, error) {
+		if why := s.unavailable(); why != nil {
+			return nil, why
+		}
 		c := s.newCall(req.Session, header(req.Extra), s.Tier())
 		text, err := startNext(c, req.Params.Arguments["project"])
 		if err != nil {
@@ -48,6 +52,9 @@ func (s *Service) setPrompts(t Tier) {
 		Description: "汇总这次对话通过 Vibe Atlas 改了哪些改进点，问用户哪些可以标为完成，" +
 			"把遗留问题记成新的改进点。",
 	}, func(_ context.Context, req *sdk.GetPromptRequest) (*sdk.GetPromptResult, error) {
+		if why := s.unavailable(); why != nil {
+			return nil, why
+		}
 		c := s.newCall(req.Session, header(req.Extra), s.Tier())
 		text, err := wrapUp(c)
 		if err != nil {
@@ -63,9 +70,9 @@ func promptResult(description, text string) *sdk.GetPromptResult {
 }
 
 // line writes an item as a line of a list.
-func line(v ItemView) string {
+func line(v ItemLine) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "- #%d %s（%s", v.ID, v.Title, v.TypeLabel)
+	fmt.Fprintf(&b, "- #%d %s（%s", v.ID, v.Title, typeLabels[store.ItemType(v.Type)])
 	if v.Module != "" {
 		b.WriteString("，" + v.Module)
 	}
@@ -90,14 +97,14 @@ func promptProject(c *call, w *world, ref string) (store.Project, error) {
 			return p, nil
 		}
 	}
-	if p, ok := w.byID[c.s.b.CurrentProjectID()]; ok {
+	if p, ok := w.byID[c.b.CurrentProjectID()]; ok {
 		return p, nil
 	}
 	return store.Project{}, fmt.Errorf("不知道是哪个项目：请带上 project 参数（项目名称或 id）")
 }
 
 func startNext(c *call, ref string) (string, error) {
-	b := c.s.b
+	b := c.b
 	w, err := load(b)
 	if err != nil {
 		return "", err
@@ -110,46 +117,46 @@ func startNext(c *call, ref string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	deps, err := b.Deps(p.ID)
+	var doing []string
+	for _, x := range treeOrder(items) {
+		if x.item.Status == store.StatusDoing {
+			doing = append(doing, line(w.line(x.item, false)))
+		}
+	}
+	list, err := unblockedIn(b, p.ID)
 	if err != nil {
 		return "", err
 	}
-	status := map[int64]store.ItemStatus{}
-	for _, it := range items {
-		status[it.ID] = it.Status
-	}
-	waiting := map[int64]bool{}
-	for _, d := range deps {
-		if status[d.FromID] != store.StatusDone {
-			waiting[d.ToID] = true
+	// 可以开始 first: their prerequisites were just done.
+	slices.SortStableFunc(list, func(a, b free) int {
+		if a.ready == b.ready {
+			return 0
 		}
-	}
-	var doing, ready []string
-	more := 0
-	for _, x := range treeOrder(items) {
-		it := x.item
-		switch {
-		case it.Status == store.StatusDoing:
-			doing = append(doing, line(w.item(it, false)))
-		case it.Status == store.StatusTodo && !waiting[it.ID]:
-			if len(ready) < maxReady {
-				ready = append(ready, line(w.item(it, false)))
-			} else {
-				more++
-			}
+		if a.ready {
+			return -1
 		}
+		return 1
+	})
+	var ready []string
+	for _, x := range list[:min(len(list), maxReady)] {
+		l := line(w.line(x.item, false))
+		if x.ready {
+			l += " ★"
+		}
+		ready = append(ready, l)
 	}
+	more := len(list) - len(ready)
 	var t strings.Builder
 	fmt.Fprintf(&t, "我想在项目「%s」里开始下一条改进点。下面是 Vibe Atlas 里的现状（%s）。\n\n", p.Name, time.Now().Format("2006-01-02 15:04"))
 	t.WriteString("进行中：\n")
 	writeList(&t, doing, "（没有）")
-	t.WriteString("\n可以开始的（待办，前置都已完成；按队列顺序）：\n")
+	t.WriteString("\n没被挡住的待办（★ 是前置刚做完、可以开始的，排在前面；其余按队列顺序）：\n")
 	writeList(&t, ready, "（没有）")
 	if more > 0 {
-		fmt.Fprintf(&t, "……另外还有 %d 条，可以用 list_items 查看。\n", more)
+		fmt.Fprintf(&t, "……另外还有 %d 条，可以用 get_project 的 unblocked 或 list_items 查看。\n", more)
 	}
 	t.WriteString("\n请这样做：\n")
-	t.WriteString("1. 从可以开始的里挑出两三条最值得先做的，每条用一句话说理由，等我选定；不要替我决定。\n")
+	t.WriteString("1. 从没被挡住的待办里挑出两三条最值得先做的，每条用一句话说理由，等我选定；不要替我决定。\n")
 	if c.tier.Allows(TierFull) {
 		t.WriteString("2. 我选定后，用 set_item_status 把它标为进行中（doing）。\n")
 	} else {
@@ -173,14 +180,22 @@ func writeList(t *strings.Builder, lines []string, none string) {
 }
 
 func wrapUp(c *call) (string, error) {
-	b := c.s.b
+	b := c.b
 	w, err := load(b)
 	if err != nil {
 		return "", err
 	}
-	changes, err := b.AIChanges(store.AIChangeFilter{Session: c.session})
-	if err != nil {
-		return "", err
+	// By the conversation when the bridge was told it, so that one resumed
+	// the next day sees what it did before; else by the bridge.
+	f := store.AIChangeFilter{AgentSession: c.agentSession}
+	if f.AgentSession == "" {
+		f.Session = c.session
+	}
+	var changes []store.AIChangeEntry
+	if f.AgentSession != "" || f.Session != "" {
+		if changes, err = b.AIChanges(f); err != nil {
+			return "", err
+		}
 	}
 	var t strings.Builder
 	t.WriteString("我想收尾这次对话。")
@@ -204,20 +219,38 @@ func wrapUp(c *call) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	var doing []string
+	mine, err := c.mine()
+	if err != nil {
+		return "", err
+	}
+	var ours, others []string
 	for _, it := range all {
-		if it.Status == store.StatusDoing {
-			doing = append(doing, line(w.item(it, true)))
+		if it.Status != store.StatusDoing {
+			continue
+		}
+		if mine.has(it) {
+			ours = append(ours, line(w.line(it, true)))
+		} else {
+			others = append(others, line(w.line(it, true)))
 		}
 	}
-	t.WriteString("\n现在进行中的：\n")
-	writeList(&t, doing, "（没有）")
+	which := "上面进行中的"
+	if len(ours) > 0 {
+		which = "「这次对话在做的」里"
+		t.WriteString("\n这次对话在做的（进行中）：\n")
+		writeList(&t, ours, "（没有）")
+		t.WriteString("\n其他进行中的（别的对话或用户自己在做，不要动）：\n")
+		writeList(&t, others, "（没有）")
+	} else {
+		t.WriteString("\n现在进行中的：\n")
+		writeList(&t, others, "（没有）")
+	}
 	t.WriteString("\n请这样做：\n")
 	t.WriteString("1. 用几句话汇总这次对话做成了什么、还差什么。\n")
 	if c.tier.Allows(TierFull) {
-		t.WriteString("2. 问我上面进行中的哪些可以标为完成，我确认后用 set_item_status 标为 done；没确认的不要改。\n")
+		t.WriteString("2. 问我" + which + "哪些可以标为完成，我确认后用 set_item_status 标为 done；没确认的不要改。\n")
 	} else {
-		t.WriteString("2. 列出你认为可以标为完成的，提醒我在 Vibe Atlas 里自己标（现在的权限不能改状态）。\n")
+		t.WriteString("2. 列出你认为" + which + "可以标为完成的，提醒我在 Vibe Atlas 里自己标（现在的权限不能改状态）。\n")
 	}
 	if c.tier.Allows(TierEdit) {
 		t.WriteString("3. 把还没解决的问题、做的过程中发现的新问题列给我，我同意后用 create_items 记成改进点（放进对应的项目和模块）。\n")

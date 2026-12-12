@@ -109,7 +109,7 @@ func (s *Store) Items(projectID int64) ([]Item, error) {
 }
 
 func (s *Store) queryItems(query string, args ...any) ([]Item, error) {
-	rows, err := s.db.Query(query, args...)
+	rows, err := s.conn().Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -127,7 +127,7 @@ func (s *Store) queryItems(query string, args ...any) ([]Item, error) {
 
 // Item returns the item with id.
 func (s *Store) Item(id int64) (Item, error) {
-	return itemIn(s.db, id)
+	return itemIn(s.conn(), id)
 }
 
 func itemIn(q queryer, id int64) (Item, error) {

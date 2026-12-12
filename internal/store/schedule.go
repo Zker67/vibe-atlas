@@ -108,7 +108,7 @@ func queryDueItems(q interface {
 // scheduled_at is at or before now, soonest first. Notes are omitted.
 func (s *Store) DueItems() ([]DueItem, error) {
 	now := s.millis()
-	return queryDueItems(s.db, dueItemSelect+`
+	return queryDueItems(s.conn(), dueItemSelect+`
 		WHERE i.status = 'scheduled' AND i.scheduled_at IS NOT NULL AND i.scheduled_at <= ?
 		ORDER BY i.scheduled_at ASC, i.id ASC`, now)
 }

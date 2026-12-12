@@ -71,12 +71,21 @@ func NewToken() string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
+// sessionTimeout is how long a session of an AI app that speaks a protocol
+// with sessions stays without a request before the server closes it. The
+// bridge pings well within it; an AI app connected over HTTP itself starts
+// a new one, as the protocol has it.
+const sessionTimeout = 30 * time.Minute
+
 // Host serves a Service on 127.0.0.1 over Streamable HTTP, for the
 // requests that carry its token, and keeps InfoFile up to date.
 type Host struct {
 	svc     *Service
 	dataDir string
 	version string
+	// SessionTimeout replaces sessionTimeout, for tests; set it before
+	// Start.
+	SessionTimeout time.Duration
 
 	mu    sync.Mutex
 	srv   *http.Server
@@ -141,8 +150,12 @@ func (h *Host) Port() int {
 const maxBody = 1 << 20
 
 func (h *Host) handler(token string) http.Handler {
+	timeout := h.SessionTimeout
+	if timeout <= 0 {
+		timeout = sessionTimeout
+	}
 	mcp := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return h.svc.Server() }, &sdk.StreamableHTTPOptions{
-		SessionTimeout:      30 * time.Minute,
+		SessionTimeout:      timeout,
 		MaxRequestBodyBytes: maxBody,
 	})
 	mux := http.NewServeMux()
@@ -176,13 +189,34 @@ type bearer struct {
 	extra http.Header
 }
 
+// notTaken is the error of a request the app did not take: it was not
+// reached, or it refused the token (the app was set up again) or the
+// session (it restarted, or let the session go). Such a request may go
+// again, to the app reached again, without being done twice; one cut off
+// after it was sent may have been done.
+type notTaken struct{ why string }
+
+func (e *notTaken) Error() string { return e.why }
+
 func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
 	r = r.Clone(r.Context())
 	r.Header.Set("Authorization", "Bearer "+b.token)
 	for k, v := range b.extra {
 		r.Header[k] = v
 	}
-	return b.next.RoundTrip(r)
+	res, err := b.next.RoundTrip(r)
+	if err != nil {
+		var op *net.OpError
+		if errors.As(err, &op) && op.Op == "dial" {
+			return nil, &notTaken{err.Error()}
+		}
+		return nil, err
+	}
+	if res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusNotFound {
+		res.Body.Close()
+		return nil, &notTaken{"Vibe Atlas 拒绝了这次请求：" + res.Status}
+	}
+	return res, nil
 }
 
 // healthy tells whether the server in i answers.

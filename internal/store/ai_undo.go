@@ -13,11 +13,14 @@ type AIChangeEntry struct {
 	At     int64  `json:"at"`
 	Client string `json:"client"`
 	// Session groups the changes of one connection; "" when unknown.
-	Session   string `json:"session"`
-	Action    string `json:"action"`
-	Target    string `json:"target"`
-	TargetID  int64  `json:"targetId"`
-	ProjectID int64  `json:"projectId"`
+	Session string `json:"session"`
+	// AgentSession is the AI app's conversation, as a link of
+	// internal/sessions; "" when the app did not tell it.
+	AgentSession string `json:"agentSession"`
+	Action       string `json:"action"`
+	Target       string `json:"target"`
+	TargetID     int64  `json:"targetId"`
+	ProjectID    int64  `json:"projectId"`
 	// ProjectName is the project's name now, "" when it is gone.
 	ProjectName string `json:"projectName"`
 	OrgID       int64  `json:"orgId"`
@@ -40,6 +43,8 @@ type AIChangeEntry struct {
 type AIChangeFilter struct {
 	ProjectID int64  `json:"projectId"`
 	Session   string `json:"session"`
+	// AgentSession picks the changes of one conversation of an AI app.
+	AgentSession string `json:"agentSession"`
 	// Target and TargetID pick the changes of one item or project.
 	Target   string `json:"target"`
 	TargetID int64  `json:"targetId"`
@@ -52,7 +57,7 @@ func (s *Store) AIChanges(f AIChangeFilter) ([]AIChangeEntry, error) {
 	if f.Limit <= 0 {
 		f.Limit = 500
 	}
-	rows, err := s.db.Query(`SELECT c.id, c.at, c.client, c.session, c.action, c.target, c.target_id, c.project_id,
+	rows, err := s.conn().Query(`SELECT c.id, c.at, c.client, c.session, c.agent_session, c.action, c.target, c.target_id, c.project_id,
 			c.before, c.after, COALESCE(c.undone_at, 0), COALESCE(p.name, ''), COALESCE(p.org_id, 0),
 			CASE c.target
 				WHEN 'module' THEN (SELECT name FROM modules WHERE id = c.target_id)
@@ -60,8 +65,8 @@ func (s *Store) AIChanges(f AIChangeFilter) ([]AIChangeEntry, error) {
 				ELSE (SELECT title FROM items WHERE id = c.target_id) END
 		FROM ai_changes c LEFT JOIN projects p ON p.id = c.project_id
 		WHERE (?1 = 0 OR c.project_id = ?1) AND (?2 = '' OR c.session = ?2)
-			AND (?3 = '' OR (c.target = ?3 AND c.target_id = ?4))
-		ORDER BY c.id DESC LIMIT ?5`, f.ProjectID, f.Session, f.Target, f.TargetID, f.Limit)
+			AND (?3 = '' OR (c.target = ?3 AND c.target_id = ?4)) AND (?6 = '' OR c.agent_session = ?6)
+		ORDER BY c.id DESC LIMIT ?5`, f.ProjectID, f.Session, f.Target, f.TargetID, f.Limit, f.AgentSession)
 	if err != nil {
 		return nil, err
 	}
@@ -73,7 +78,7 @@ func (s *Store) AIChanges(f AIChangeFilter) ([]AIChangeEntry, error) {
 			before, after string
 			title         sql.NullString
 		)
-		if err := rows.Scan(&e.ID, &e.At, &e.Client, &e.Session, &e.Action, &e.Target, &e.TargetID, &e.ProjectID,
+		if err := rows.Scan(&e.ID, &e.At, &e.Client, &e.Session, &e.AgentSession, &e.Action, &e.Target, &e.TargetID, &e.ProjectID,
 			&before, &after, &e.UndoneAt, &e.ProjectName, &e.OrgID, &title); err != nil {
 			return nil, err
 		}
@@ -132,7 +137,7 @@ func (s *Store) SessionChanges(session string) ([]int64, error) {
 	if session == "" {
 		return nil, userErr("没有会话")
 	}
-	rows, err := s.db.Query(`SELECT id FROM ai_changes WHERE session = ? AND undone_at IS NULL ORDER BY id`, session)
+	rows, err := s.conn().Query(`SELECT id FROM ai_changes WHERE session = ? AND undone_at IS NULL ORDER BY id`, session)
 	if err != nil {
 		return nil, err
 	}

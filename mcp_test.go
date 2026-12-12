@@ -187,18 +187,19 @@ func TestMCPConnectGivesTheGuide(t *testing.T) {
 	if !strings.Contains(g.Text, "阶段 vs 状态") {
 		t.Fatalf("concepts = %q", g.Text)
 	}
-	e.ok("get_guide", nil, &g)
+	e.ok("get_guide", map[string]any{"topic": "all"}, &g)
 	for _, part := range []string{"设计初衷", "概念", "写数据前要知道的规则", "推荐用法", "工具怎么用"} {
 		if !strings.Contains(g.Text, part) {
 			t.Fatalf("the whole guide lacks %q", part)
 		}
 	}
-	e.fails("get_guide", map[string]any{"topic": "nope"}, "没有「nope」这个主题")
+	// A topic not in the schema's list is refused before the tool runs.
+	e.fails("get_guide", map[string]any{"topic": "nope"}, "does not equal any of")
 }
 
 // The guide names the statuses, types and stages as the store has them.
 func TestMCPGuideMatchesTheStore(t *testing.T) {
-	text, err := mcp.Guide("")
+	text, err := mcp.Guide("all")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -355,7 +356,7 @@ func TestMCPReadTools(t *testing.T) {
 	if len(projects.Projects) != 1 || projects.Projects[0].Name != "完结的项目" {
 		t.Fatalf("finished = %+v", projects.Projects)
 	}
-	e.fails("list_projects", map[string]any{"stage": "nope"}, "未知的阶段")
+	e.fails("list_projects", map[string]any{"stage": "nope"}, "does not equal any of")
 
 	var proj struct {
 		Project     projectV
@@ -396,7 +397,7 @@ func TestMCPReadTools(t *testing.T) {
 		t.Fatalf("no module = %+v", list.Items)
 	}
 	e.fails("list_items", map[string]any{"project": "规则恐怖", "module": "关卡"}, "现有的模块：武器")
-	e.fails("list_items", map[string]any{"project": "规则恐怖", "status": []string{"busy"}}, "未知的状态")
+	e.fails("list_items", map[string]any{"project": "规则恐怖", "status": []string{"busy"}}, "does not equal any of")
 
 	var detail struct {
 		Item      itemV
@@ -561,7 +562,7 @@ func TestMCPItemStatus(t *testing.T) {
 		t.Fatalf("out = %+v", out)
 	}
 	e.fails("set_item_status", map[string]any{"ids": []int64{999}, "status": "doing"}, "找不到")
-	e.fails("set_item_status", map[string]any{"ids": []int64{parent.ID}, "status": "busy"}, "未知的状态")
+	e.fails("set_item_status", map[string]any{"ids": []int64{parent.ID}, "status": "busy"}, "does not equal any of")
 	if c := mustDo[store.Item](t)(e.db.Item(parent.ID)).AIChange; c == nil || c.Action != "set_item_status" {
 		t.Fatalf("AIChange = %+v", c)
 	}
@@ -599,7 +600,7 @@ func TestMCPProjects(t *testing.T) {
 		t.Fatalf("stage history = %+v", h)
 	}
 	e.fails("update_project", map[string]any{"project": "杂务", "stage": "live"}, "杂务")
-	e.fails("update_project", map[string]any{"project": "规则恐怖", "stage": "done"}, "未知的阶段")
+	e.fails("update_project", map[string]any{"project": "规则恐怖", "stage": "done"}, "does not equal any of")
 
 	var mod struct {
 		ID      int64
@@ -813,9 +814,10 @@ func TestMCPBridge(t *testing.T) {
 	}
 	end()
 
-	// MCP off in the running app: a stand-in says so.
+	// MCP off in the running app: a stand-in with the same instructions
+	// and tools says so.
 	h.Stop()
-	cs, end = bridged("AI 接入没有打开")
+	cs, end = bridged("进度由用户掌控")
 	if msg := callTool(t, cs, "get_context", nil, nil); !strings.Contains(msg, "设置 → AI 接入") {
 		t.Fatalf("stand-in = %q", msg)
 	}

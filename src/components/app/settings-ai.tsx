@@ -1,6 +1,20 @@
 import { useEffect, useState } from "react";
-import { BookOpen, Copy, Eye, History, KeyRound, PencilLine, Plug, PowerOff, ShieldCheck, TerminalSquare, type LucideIcon } from "lucide-react";
-import { Atlas, type MCPStatus, type Settings, type Tier } from "@/mygo";
+import {
+  BookOpen,
+  Copy,
+  Eye,
+  FolderLock,
+  History,
+  KeyRound,
+  Layers,
+  PencilLine,
+  Plug,
+  PowerOff,
+  ShieldCheck,
+  TerminalSquare,
+  type LucideIcon,
+} from "lucide-react";
+import { Atlas, type MCPStatus, type Scope, type Settings, type Tier } from "@/mygo";
 import { run, runOk } from "@/lib/api";
 import { copyText } from "@/components/editor/live-preview";
 import { Button } from "@/components/ui/button";
@@ -18,6 +32,11 @@ const TIERS: { value: Tier; label: string; icon: LucideIcon; hint: string }[] = 
   { value: "full", label: "完全", icon: ShieldCheck, hint: "还能改状态、阶段和名称，把改进点移进回收站" },
 ];
 
+const SCOPES: { value: Scope; label: string; icon: LucideIcon; hint: string }[] = [
+  { value: "all", label: "全部项目", icon: Layers, hint: "AI 能改所有组织的项目" },
+  { value: "folder", label: "只限当前文件夹的项目", icon: FolderLock, hint: "AI 只能改它所在文件夹绑定的项目，和那个组织的杂务" },
+];
+
 type Client = "claude-code" | "codex" | "json";
 
 const CLIENTS: { value: Client; label: string; agent?: string }[] = [
@@ -28,6 +47,10 @@ const CLIENTS: { value: Client; label: string; agent?: string }[] = [
 
 function saveTier(tier: Tier) {
   void run(Atlas.setMCPTier(tier)).then((s) => s && useAtlas.setState({ settings: s }));
+}
+
+function saveScope(scope: Scope) {
+  void run(Atlas.setMCPScope(scope)).then((s) => s && useAtlas.setState({ settings: s }));
 }
 
 /** 设置 → AI 接入: how far AI apps may go through MCP, and how to connect them. */
@@ -65,6 +88,7 @@ export function AiPanel({ settings }: { settings: Settings }) {
         </ToggleGroup>
         <p className="text-xs text-muted-foreground">{TIERS.find((t) => t.value === tier)!.hint}</p>
       </SettingCard>
+      {tier !== "off" && <ScopeCard scope={settings.mcpScope} canWrite={tier !== "read"} />}
       {tier !== "off" && <ConnectCard status={status} />}
       {tier !== "off" && <StatusCard status={status} />}
       <div className="flex items-center gap-4 px-1">
@@ -86,6 +110,34 @@ export function AiPanel({ settings }: { settings: Settings }) {
         </button>
       </div>
     </>
+  );
+}
+
+/** Which projects AI apps may change: a guard, chosen while they may change any. */
+function ScopeCard({ scope, canWrite }: { scope: Scope; canWrite: boolean }) {
+  return (
+    <SettingCard
+      title="写入范围"
+      description="防止 AI 改错项目的护栏，不是安全边界：本机上能读到 token 的程序照样能连。按 AI 软件启动时所在的文件夹判断，在没绑定项目的文件夹里打开的对话什么都改不了；读不受影响。"
+    >
+      <ToggleGroup
+        type="single"
+        variant="outline"
+        size="sm"
+        className="self-start"
+        value={scope}
+        disabled={!canWrite}
+        onValueChange={(v) => v && v !== scope && saveScope(v as Scope)}
+      >
+        {SCOPES.map((s) => (
+          <ToggleGroupItem key={s.value} value={s.value} title={s.hint}>
+            <s.icon />
+            {s.label}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+      <p className="text-xs text-muted-foreground">{canWrite ? SCOPES.find((s) => s.value === scope)!.hint : "只读权限下 AI 什么都不能改，用不到写入范围"}</p>
+    </SettingCard>
   );
 }
 

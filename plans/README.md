@@ -46,6 +46,7 @@ plans/
 
 | 计划 | 内容 | 状态 |
 |---|---|---|
+| [2026-12-11-mcp-hardening](./2026-12-11-mcp-hardening/00-overview.md) | AI 接入（MCP）加固，来自对已实现功能的评审（10 条）：转接改成会重连的代理（保活、懒重连、重放初始化、替代服务可恢复，改动记录的分组不随重连断开）；一次工具调用一个事务（`store.Atomic`、`Atlas` 事务视图，记录和改动一起成败）；读合同（「可以开始」和「没被挡住的待办」分开、列表精简和页大小、`get_guide` 按需读、枚举进 schema）；写入范围（全部项目 / 只限当前文件夹的项目）、这次对话在做的（`mine`，迁移 13、结构版本 14 给 `ai_changes` 加 `agent_session`）、`create_items` 查重（`duplicate` 错误码） | `[partial]`：已实现，自动测试和打包冒烟测试通过，等用户验收 |
 | [2026-12-11-mcp](./2026-12-11-mcp/00-overview.md) | AI 接入（MCP）：桌面程序内置本机 Streamable HTTP 服务加 `vibe-atlas mcp` stdio 转接（程序没开时静默启动）；7 个读工具（`get_context` 按工作目录匹配项目、返回进行中和已到点）和 8 个写工具（记改进点、改内容、改状态、改项目说明和阶段、前置、移动、进回收站）；三层说明（`instructions`、`get_guide` / `atlas://guide/*`、工具描述）；权限四档（默认关闭）、`activity` 留痕（迁移 12，结构版本 13）和「AI 改过」标记、正在编辑时拒绝写备注、版本号防覆盖；设置新增「AI 接入」分页；第二期：AI 改动记录弹窗（逐条 / 按会话撤回，冲突先确认）、prompts `start_next` / `wrap_up`、`linkSession` 链接当前对话、`images` 往备注放图片 | `[partial]`：两期都已实现，自动测试和打包冒烟测试通过，等用户验收 |
 | [2026-12-11-remove-moving-background](./2026-12-11-remove-moving-background/00-overview.md) | 删除动态背景（点阵网格 / 点阵信号）：去掉设置、绑定、React Bits 组件和 `ogl` 依赖；毛玻璃、悬停辉光、圆点闪烁只在显示背景图片时生效，`components/effects/`、`html[data-effects]` 改按背景图片命名；旧的 `effects`、`background` 设置行用 `once` 一次性删掉，不升结构版本 | `[partial]`：已实现，检查通过，等用户验收 |
 | [2026-12-11-scheduled-items](./2026-12-11-scheduled-items/00-overview.md) | 改进点定时提醒：新增第四种状态「定时（`scheduled`）」，支持单次设定开启时间、到点标为「已到点」并发送系统桌面通知（点击直达）与软件内高亮/稍后提醒，覆盖单项目队列/详情与侧栏/全部项目跨项目角标；迁移 11（结构版本 12）重建 `items` 表加 `scheduled_at` / `reminded_at`；循环与 AI 自动化留作后续扩展 | `[partial]`：已实现，检查通过，等用户验收 |

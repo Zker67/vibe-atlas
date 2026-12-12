@@ -69,6 +69,16 @@ func (w *world) item(it store.Item, withWhere bool) ItemView {
 	return v
 }
 
+// line is it as a line of a list, with 组织 › 项目 in lists across
+// projects.
+func (w *world) line(it store.Item, withWhere bool) ItemLine {
+	v := itemLine(it, w.moduleNames(it.ProjectID))
+	if withWhere {
+		v.Where = w.where(it.ProjectID)
+	}
+	return v
+}
+
 func (w *world) project(p store.Project) ProjectView { return projectView(p, w.orgs) }
 
 // org finds an organization by id or name; "" is the one open in the main

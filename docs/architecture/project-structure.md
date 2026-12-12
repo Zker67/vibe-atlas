@@ -73,7 +73,7 @@
 | `icons_files.go` | 图标相关文件的目录内安全读取、大小和目录项数量限制 |
 | `updates.go` | 检查更新：后台检查、下载签名的更新包并替换、`updateChanged` 事件；测试用的本地更新源（`VIBE_ATLAS_UPDATE_DIR`） |
 | `smoke_updates.go` | 冒烟测试里检查更新：右下角提示、签名不对的包被拒绝、程序文件夹不变；`VIBE_ATLAS_SMOKE_UPDATE=install` 时做一次真实安装 |
-| `mcp_host.go` | AI 接入：启动和停止 MCP 服务（按设置的档位），`mcpBackend`（给 MCP 工具用的 `Atlas`），「正在编辑」的记录（`SetEditing`），设置页的 `MCPStatus`、`SetMCPTier`、`MCPSetup`、`RegenerateMCPToken`，改动记录的 `AIChanges`、`UndoAIChange`、`UndoAISession`，`vibe-atlas mcp` 转接的入口 `runBridge` |
+| `mcp_host.go` | AI 接入：启动和停止 MCP 服务（按设置的档位），`mcpBackend`（给 MCP 工具用的 `Atlas`），「正在编辑」的记录（`SetEditing`），设置页的 `MCPStatus`、`SetMCPTier`、`SetMCPScope`、`MCPSetup`、`RegenerateMCPToken`，改动记录的 `AIChanges`、`UndoAIChange`、`UndoAISession`，`vibe-atlas mcp` 转接的入口 `runBridge` |
 | `smoke_mcp.go` | 冒烟测试里检查 AI 接入：打开权限、用打包出的程序做 stdio 转接、读上下文、记一条并在队列里看到 AI 标记、改状态、正在编辑时被拒、`wrap_up` 提示词、改动记录和撤回、关闭后端口不再监听 |
 | `claude_session.go`、`console_*.go` | 打开 `claude-session:` 链接：运行 `claude --desktop --resume <ID>`，Windows 上不弹控制台 |
 | `smoke_sessions.go` | 冒烟测试里检查选择会话：默认不使用、设成 Claude Code 后能列出、选中填入链接、显示会话名 |

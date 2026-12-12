@@ -44,7 +44,7 @@ func logStage(tx *sql.Tx, id int64, stage ProjectStage, at int64) error {
 
 // StageHistory returns the stages the project came to, the first first.
 func (s *Store) StageHistory(id int64) ([]StageStep, error) {
-	rows, err := s.db.Query(`SELECT stage, at FROM project_stages WHERE project_id = ? ORDER BY at, id`, id)
+	rows, err := s.conn().Query(`SELECT stage, at FROM project_stages WHERE project_id = ? ORDER BY at, id`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -149,7 +149,7 @@ func folderExists(path string) bool {
 // Projects returns every project in the user's order, then the chores of
 // each organization.
 func (s *Store) Projects() ([]Project, error) {
-	rows, err := s.db.Query(`SELECT ` + projectColumns + `
+	rows, err := s.conn().Query(`SELECT ` + projectColumns + `
 		FROM projects p LEFT JOIN items i ON i.project_id = p.id
 		GROUP BY p.id ORDER BY p.kind = 'chores', p.sort_order, p.id`)
 	if err != nil {
@@ -169,7 +169,7 @@ func (s *Store) Projects() ([]Project, error) {
 
 // Project returns the project with id.
 func (s *Store) Project(id int64) (Project, error) {
-	return projectIn(s.db, id)
+	return projectIn(s.conn(), id)
 }
 
 type queryer interface {
@@ -478,7 +478,7 @@ func (s *Store) SetProjectFolder(id int64, path string) (Project, error) {
 			return Project{}, userErr("文件夹路径需要是完整路径")
 		}
 		path = filepath.Clean(path)
-		if err := notChores(s.db, id, errChoresFolder); err != nil {
+		if err := notChores(s.conn(), id, errChoresFolder); err != nil {
 			return Project{}, err
 		}
 	}

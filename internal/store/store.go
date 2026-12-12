@@ -19,8 +19,28 @@ import (
 
 // Store is the database of one user.
 type Store struct {
+	// db is the pool, nil in the Store an Atomic call hands its function:
+	// that one runs every query on tx, and one that reached for the pool
+	// would wait for the connection tx holds.
 	db  *sql.DB
+	tx  *sql.Tx
 	now func() time.Time
+}
+
+// handle is what queries run on: the pool, or the transaction of Atomic.
+type handle interface {
+	Exec(query string, args ...any) (sql.Result, error)
+	Query(query string, args ...any) (*sql.Rows, error)
+	QueryRow(query string, args ...any) *sql.Row
+}
+
+// conn is what the queries of s run on: the transaction of the Atomic call
+// that made s, else the pool. Methods query through it, never s.db.
+func (s *Store) conn() handle {
+	if s.tx != nil {
+		return s.tx
+	}
+	return s.db
 }
 
 // Error is a problem the user can fix. Its message is written for the user
@@ -79,7 +99,7 @@ const keyNoMovingBackground = "movingBackgroundDropped"
 // dropMovingBackground deletes the settings of the moving background:
 // whether it was on ("effects") and which one ("background").
 func (s *Store) dropMovingBackground() error {
-	_, err := s.db.Exec(`DELETE FROM settings WHERE key IN ('effects', 'background')`)
+	_, err := s.conn().Exec(`DELETE FROM settings WHERE key IN ('effects', 'background')`)
 	return err
 }
 
@@ -138,7 +158,7 @@ func (s *Store) millis() int64 { return s.now().UnixMilli() }
 
 // schemaVersion is the structure this code reads and writes, kept in the
 // database's user_version.
-const schemaVersion = 13
+const schemaVersion = 14
 
 // migrations[v] brings a database from version v to v+1.
 var migrations = []string{
@@ -412,6 +432,12 @@ ALTER TABLE trash ADD COLUMN reminded_at INTEGER;`,
 CREATE INDEX ai_changes_by_target ON ai_changes (target, target_id, at);
 CREATE INDEX ai_changes_by_at ON ai_changes (at);
 CREATE INDEX ai_changes_by_session ON ai_changes (session, id);`,
+
+	// 13: the AI app's own conversation a change was made in, as a link of
+	// internal/sessions, "" when the app did not tell it: it outlives the
+	// bridge process session stands for, as a conversation goes on.
+	`ALTER TABLE ai_changes ADD COLUMN agent_session TEXT NOT NULL DEFAULT '';
+CREATE INDEX ai_changes_by_agent_session ON ai_changes (agent_session, id) WHERE agent_session <> '';`,
 }
 
 // rebuilds are the migrations that build anew a table others refer to.
@@ -504,7 +530,7 @@ func checkReferences(tx *sql.Tx) error {
 // Version returns the structure version of the open database.
 func (s *Store) Version() (int, error) {
 	var v int
-	err := s.db.QueryRow(`PRAGMA user_version`).Scan(&v)
+	err := s.conn().QueryRow(`PRAGMA user_version`).Scan(&v)
 	return v, err
 }
 
@@ -512,10 +538,10 @@ func (s *Store) Version() (int, error) {
 // free pages, which deleted data leaves behind.
 func (s *Store) FreeBytes() (int64, error) {
 	var pages, size int64
-	if err := s.db.QueryRow(`PRAGMA freelist_count`).Scan(&pages); err != nil {
+	if err := s.conn().QueryRow(`PRAGMA freelist_count`).Scan(&pages); err != nil {
 		return 0, err
 	}
-	if err := s.db.QueryRow(`PRAGMA page_size`).Scan(&size); err != nil {
+	if err := s.conn().QueryRow(`PRAGMA page_size`).Scan(&size); err != nil {
 		return 0, err
 	}
 	return pages * size, nil
@@ -524,21 +550,33 @@ func (s *Store) FreeBytes() (int64, error) {
 // Compact rebuilds the database without its free pages and empties the
 // write-ahead log into it, so that its files shrink.
 func (s *Store) Compact() error {
-	if _, err := s.db.Exec(`VACUUM`); err != nil {
+	if _, err := s.conn().Exec(`VACUUM`); err != nil {
 		return fmt.Errorf("压缩数据库失败：%w", err)
 	}
-	if _, err := s.db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
+	if _, err := s.conn().Exec(`PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
 		return fmt.Errorf("压缩数据库失败：%w", err)
 	}
 	return nil
 }
 
-// inTx runs fn in a transaction, committed when fn returns nil.
-func (s *Store) inTx(fn func(tx *sql.Tx) error) error {
+// inTx runs fn in a transaction, committed when fn returns nil and rolled
+// back when it fails or panics. In the Store of an Atomic call it runs fn
+// in that transaction, within a savepoint: when fn fails, what it did is
+// undone, and the rest of the transaction goes on.
+func (s *Store) inTx(fn func(tx *sql.Tx) error) (err error) {
+	if s.tx != nil {
+		return s.savepoint(fn)
+	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
+	defer func() {
+		if p := recover(); p != nil {
+			tx.Rollback()
+			panic(p)
+		}
+	}()
 	if err := fn(tx); err != nil {
 		tx.Rollback()
 		return err
@@ -546,10 +584,43 @@ func (s *Store) inTx(fn func(tx *sql.Tx) error) error {
 	return tx.Commit()
 }
 
+// savepoint runs fn in the transaction of s within a savepoint.
+func (s *Store) savepoint(fn func(tx *sql.Tx) error) error {
+	if _, err := s.tx.Exec(`SAVEPOINT store_call`); err != nil {
+		return err
+	}
+	if err := fn(s.tx); err != nil {
+		if _, rerr := s.tx.Exec(`ROLLBACK TO store_call`); rerr != nil {
+			return errors.Join(err, rerr)
+		}
+		_, _ = s.tx.Exec(`RELEASE store_call`)
+		return err
+	}
+	_, err := s.tx.Exec(`RELEASE store_call`)
+	return err
+}
+
+// errNestedAtomic is returned by Atomic called on the Store of another.
+var errNestedAtomic = errors.New("store: Atomic cannot run inside Atomic")
+
+// Atomic runs fn in one transaction, with a Store whose every call runs in
+// it: all that fn changes is kept when it returns nil, none of it when it
+// fails or panics. The Store fn gets is for fn alone: it holds the only
+// connection, so other calls wait until fn returns. Keep fn short, and do
+// no work in it besides the database's.
+func (s *Store) Atomic(fn func(tx *Store) error) error {
+	if s.tx != nil {
+		return errNestedAtomic
+	}
+	return s.inTx(func(tx *sql.Tx) error {
+		return fn(&Store{tx: tx, now: s.now})
+	})
+}
+
 // Setting returns the value saved under key, and whether there is one.
 func (s *Store) Setting(key string) (string, bool, error) {
 	var v string
-	err := s.db.QueryRow(`SELECT value FROM settings WHERE key = ?`, key).Scan(&v)
+	err := s.conn().QueryRow(`SELECT value FROM settings WHERE key = ?`, key).Scan(&v)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil
 	}
@@ -561,7 +632,7 @@ func (s *Store) Setting(key string) (string, bool, error) {
 
 // SetSetting saves value under key.
 func (s *Store) SetSetting(key, value string) error {
-	_, err := s.db.Exec(`INSERT INTO settings (key, value) VALUES (?, ?)
+	_, err := s.conn().Exec(`INSERT INTO settings (key, value) VALUES (?, ?)
 		ON CONFLICT (key) DO UPDATE SET value = excluded.value`, key, value)
 	return err
 }

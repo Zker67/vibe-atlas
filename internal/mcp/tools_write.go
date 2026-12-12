@@ -5,11 +5,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -20,19 +23,21 @@ import (
 // maxBatch is how many items a tool changes at once at most.
 const maxBatch = 50
 
-// record keeps a change the calling app made; at is the updated_at it left
-// on its target, or 0 for now, and prevAt the one before, which undoing
-// the change puts back.
-func (c *call) record(action, target string, id, projectID, at, prevAt int64, before, after any) {
-	_ = c.s.b.RecordAIChange(store.AIChangeDraft{At: at, Client: c.client, Session: c.session, PrevAt: prevAt,
-		Action: action, Target: target, TargetID: id, ProjectID: projectID, Before: before, After: after})
+// record keeps a change the calling app made, in the transaction of the
+// change: when it cannot be kept, the change is not either. at is the
+// updated_at the change left on its target, or 0 for now, and prevAt the
+// one before, which undoing the change puts back.
+func (c *call) record(action, target string, id, projectID, at, prevAt int64, before, after any) error {
+	return c.b.RecordAIChange(store.AIChangeDraft{At: at, Client: c.client, Session: c.session, AgentSession: c.agentSession,
+		PrevAt: prevAt, Action: action, Target: target, TargetID: id, ProjectID: projectID, Before: before, After: after})
 }
 
 // maxImages is how many pictures a tool puts in a note at once at most.
 const maxImages = 10
 
 // withImages puts the pictures at paths, on this machine, after text, one
-// per line, as pictures pasted in a note.
+// per line, as pictures pasted in a note. It keeps them in the app's
+// folder: call it before the transaction.
 func (c *call) withImages(text string, paths []string) (string, error) {
 	if len(paths) > maxImages {
 		return "", fmt.Errorf("一次最多放 %d 张图片", maxImages)
@@ -42,7 +47,7 @@ func (c *call) withImages(text string, paths []string) (string, error) {
 		if !filepath.IsAbs(p) {
 			return "", fmt.Errorf("图片要用完整路径：%s", p)
 		}
-		name, err := c.s.b.SaveImageFile(p)
+		name, err := c.b.SaveImageFile(p)
 		if err != nil {
 			return "", fmt.Errorf("%s：%w", filepath.Base(p), err)
 		}
@@ -66,7 +71,8 @@ const sessionFresh = 30 * time.Minute
 
 // sessionLink is the link to the calling app's conversation: the one the
 // bridge was told of, else the newest one of the app in the folder it
-// works in.
+// works in. It reads files on this machine: call it before the
+// transaction.
 func (c *call) sessionLink() (string, error) {
 	if _, _, ok := sessions.Parse(c.agentSession); ok {
 		return c.agentSession, nil
@@ -80,7 +86,7 @@ func (c *call) sessionLink() (string, error) {
 		src = sessions.Codex
 	}
 	if src != sessions.None && c.cwd != "" {
-		list, err := c.s.b.Sessions(src)
+		list, err := c.b.Sessions(src)
 		if err == nil {
 			for _, x := range list {
 				if normPath(x.Cwd) == normPath(c.cwd) && time.Since(time.UnixMilli(x.UpdatedAt)) < sessionFresh {
@@ -96,7 +102,7 @@ func (c *call) sessionLink() (string, error) {
 // and the items right before and after it.
 func (c *call) spot(it store.Item) map[string]any {
 	m := map[string]any{"projectId": it.ProjectID, "parentId": it.ParentID, "moduleId": it.ModuleID}
-	items, err := c.s.b.Items(it.ProjectID)
+	items, err := c.b.Items(it.ProjectID)
 	if err != nil {
 		return m
 	}
@@ -156,18 +162,19 @@ func checkIDs(ids []int64) ([]int64, error) {
 // ---- create_items ----
 
 type newItemIn struct {
-	Title         string   `json:"title" jsonschema:"标题：一句话说清这件事。"`
-	Type          string   `json:"type,omitempty" jsonschema:"类型：improve 改进（默认）/ bug / feature 新需求。"`
-	Module        string   `json:"module,omitempty" jsonschema:"模块：id 或名称。不填就是「未分类」。"`
-	CreateModule  bool     `json:"createModule,omitempty" jsonschema:"模块不存在时是否新建它。默认不新建，并报错列出现有模块。"`
-	Note          string   `json:"note,omitempty" jsonschema:"备注（Markdown）：背景、复现步骤、想法等。"`
-	Deeplink      string   `json:"deeplink,omitempty" jsonschema:"链接：AI 对话链接、vscode:// 链接、本地文件路径或网页地址。"`
-	LinkSession   bool     `json:"linkSession,omitempty" jsonschema:"为 true 时把你当前这次对话的链接写进链接（用户以后点它回到这次对话）。和 deeplink 二选一。"`
-	Images        []string `json:"images,omitempty" jsonschema:"要放进备注的本机图片的完整路径（PNG、JPG、WebP、GIF、BMP，每张不超过 20 MB，最多 10 张），接在备注后面。"`
-	Parent        int64    `json:"parent,omitempty" jsonschema:"放在哪条已有改进点下面，作为它的子改进点：改进点 id。"`
-	ParentInBatch int      `json:"parentInBatch,omitempty" jsonschema:"放在本次一起新建的第几条下面（从 1 数，必须在它前面）。优先于 parent。"`
-	Status        string   `json:"status,omitempty" jsonschema:"初始状态，默认 todo 待办。doing / done / scheduled 需要「完全」权限，而且只在用户要求时使用；scheduled 要带 scheduledAt。"`
-	ScheduledAt   string   `json:"scheduledAt,omitempty" jsonschema:"定时提醒的时间（ISO 8601 或毫秒），状态为 scheduled 时必填。"`
+	Title          string   `json:"title" jsonschema:"标题：一句话说清这件事。"`
+	Type           string   `json:"type,omitempty" jsonschema:"类型：improve 改进（默认）/ bug / feature 新需求。"`
+	Module         string   `json:"module,omitempty" jsonschema:"模块：id 或名称。不填就是「未分类」。"`
+	CreateModule   bool     `json:"createModule,omitempty" jsonschema:"模块不存在时是否新建它。默认不新建，并报错列出现有模块。"`
+	Note           string   `json:"note,omitempty" jsonschema:"备注（Markdown）：背景、复现步骤、想法等。"`
+	Deeplink       string   `json:"deeplink,omitempty" jsonschema:"链接：AI 对话链接、vscode:// 链接、本地文件路径或网页地址。"`
+	LinkSession    bool     `json:"linkSession,omitempty" jsonschema:"为 true 时把你当前这次对话的链接写进链接（用户以后点它回到这次对话）。和 deeplink 二选一。"`
+	Images         []string `json:"images,omitempty" jsonschema:"要放进备注的本机图片的完整路径（PNG、JPG、WebP、GIF、BMP，每张不超过 20 MB，最多 10 张），接在备注后面。"`
+	Parent         int64    `json:"parent,omitempty" jsonschema:"放在哪条已有改进点下面，作为它的子改进点：改进点 id。"`
+	ParentInBatch  int      `json:"parentInBatch,omitempty" jsonschema:"放在本次一起新建的第几条下面（从 1 数，必须在它前面）。优先于 parent。"`
+	Status         string   `json:"status,omitempty" jsonschema:"初始状态，默认 todo 待办。doing / done / scheduled 需要「完全」权限，而且只在用户要求时使用；scheduled 要带 scheduledAt。"`
+	ScheduledAt    string   `json:"scheduledAt,omitempty" jsonschema:"定时提醒的时间（ISO 8601 或毫秒），状态为 scheduled 时必填。"`
+	AllowDuplicate bool     `json:"allowDuplicate,omitempty" jsonschema:"同一个上级下已经有标题相同的未完成改进点时，默认整批拒绝（返回 duplicate）。确认是另一件事时才设为 true。"`
 }
 
 type createItemsIn struct {
@@ -187,63 +194,185 @@ func createItems(_ context.Context, c *call, in createItemsIn) (itemsOut, error)
 	if len(in.Items) > maxBatch {
 		return itemsOut{}, fmt.Errorf("一次最多新建 %d 条", maxBatch)
 	}
-	w, err := load(c.s.b)
-	if err != nil {
-		return itemsOut{}, err
-	}
-	p, err := w.findProject(in.Project, in.Org)
-	if err != nil {
-		return itemsOut{}, err
-	}
-	batch := make([]store.BatchItem, len(in.Items))
-	for i, x := range in.Items {
-		status := store.ItemStatus(x.Status)
-		if (status != "" && status != store.StatusTodo || x.ScheduledAt != "") && !c.tier.Allows(TierFull) {
+	// Before the transaction: the conversation's link and the pictures come
+	// from files on this machine. Pictures kept for a batch that fails are
+	// referred to by no note, and the hourly clean-up takes them.
+	news := slices.Clone(in.Items)
+	for i := range news {
+		x := &news[i]
+		if (x.Status != "" && x.Status != string(store.StatusTodo) || x.ScheduledAt != "") && !c.tier.Allows(TierFull) {
 			return itemsOut{}, denied(c.tier, TierFull)
 		}
 		if x.LinkSession {
 			if x.Deeplink != "" {
 				return itemsOut{}, fmt.Errorf("第 %d 条：deeplink 和 linkSession 只能二选一", i+1)
 			}
-			if x.Deeplink, err = c.sessionLink(); err != nil {
+			link, err := c.sessionLink()
+			if err != nil {
 				return itemsOut{}, err
 			}
+			x.Deeplink = link
 		}
-		if x.Note, err = c.withImages(x.Note, x.Images); err != nil {
+		note, err := c.withImages(x.Note, x.Images)
+		if err != nil {
 			return itemsOut{}, fmt.Errorf("第 %d 条：%w", i+1, err)
 		}
-		b := store.BatchItem{NewItem: store.NewItem{ProjectID: p.ID, ParentID: x.Parent, Type: store.ItemType(x.Type),
-			Title: x.Title, Note: x.Note, Deeplink: x.Deeplink, Status: status}, Parent: x.ParentInBatch, CreateModule: x.CreateModule}
-		if x.ScheduledAt != "" {
-			if b.ScheduledAt, err = parseTime(x.ScheduledAt); err != nil {
-				return itemsOut{}, fmt.Errorf("第 %d 条：%w", i+1, err)
-			}
-		}
-		if x.Module != "" {
-			if id, err := strconv.ParseInt(x.Module, 10, 64); err == nil {
-				if _, ok := w.moduleNames(p.ID)[id]; !ok {
-					return itemsOut{}, fmt.Errorf("第 %d 条：这个项目里没有 id 为 %d 的模块", i+1, id)
-				}
-				b.ModuleID = id
-			} else {
-				b.Module = x.Module
-			}
-		}
-		batch[i] = b
+		x.Note = note
 	}
-	items, err := c.s.b.CreateItems(p.ID, batch)
+	out := itemsOut{Items: []ItemView{}}
+	err := c.atomic(func(c *call) error {
+		w, err := load(c.b)
+		if err != nil {
+			return err
+		}
+		p, err := w.findProject(in.Project, in.Org)
+		if err != nil {
+			return err
+		}
+		if err := c.mayWrite(w, p.ID); err != nil {
+			return err
+		}
+		batch := make([]store.BatchItem, len(news))
+		for i, x := range news {
+			b := store.BatchItem{NewItem: store.NewItem{ProjectID: p.ID, ParentID: x.Parent, Type: store.ItemType(x.Type),
+				Title: x.Title, Note: x.Note, Deeplink: x.Deeplink, Status: store.ItemStatus(x.Status)},
+				Parent: x.ParentInBatch, CreateModule: x.CreateModule}
+			if x.ScheduledAt != "" {
+				if b.ScheduledAt, err = parseTime(x.ScheduledAt); err != nil {
+					return fmt.Errorf("第 %d 条：%w", i+1, err)
+				}
+			}
+			if x.Module != "" {
+				if id, err := strconv.ParseInt(x.Module, 10, 64); err == nil {
+					if _, ok := w.moduleNames(p.ID)[id]; !ok {
+						return fmt.Errorf("第 %d 条：这个项目里没有 id 为 %d 的模块", i+1, id)
+					}
+					b.ModuleID = id
+				} else {
+					b.Module = x.Module
+				}
+			}
+			batch[i] = b
+		}
+		existing, err := c.b.Items(p.ID)
+		if err != nil {
+			return err
+		}
+		dups, similar := findDuplicates(news, existing)
+		if len(dups) > 0 {
+			return duplicates(dups)
+		}
+		had := maps.Clone(w.moduleNames(p.ID))
+		items, err := c.b.CreateItems(p.ID, batch)
+		if err != nil {
+			return err
+		}
+		// The modules made along with the items are the AI's too: undoing the
+		// conversation takes them back after the items.
+		w.modules = map[int64]map[int64]string{}
+		var made []int64
+		for id := range w.moduleNames(p.ID) {
+			if _, ok := had[id]; !ok {
+				made = append(made, id)
+			}
+		}
+		slices.Sort(made)
+		for _, id := range made {
+			if err := c.record("create_module", "module", id, p.ID, 0, 0, nil, map[string]any{"name": w.moduleNames(p.ID)[id]}); err != nil {
+				return err
+			}
+		}
+		for i, it := range items {
+			if err := c.record("create_items", "item", it.ID, it.ProjectID, it.UpdatedAt, 0, nil,
+				map[string]any{"title": it.Title, "type": it.Type, "status": it.Status}); err != nil {
+				return err
+			}
+			it.AIChange = &store.AIChange{Client: c.client, Action: "create_items", At: it.UpdatedAt}
+			v := w.item(it, false)
+			v.Similar = similar[i]
+			out.Items = append(out.Items, v)
+		}
+		return nil
+	})
 	if err != nil {
 		return itemsOut{}, err
 	}
-	w.modules = map[int64]map[int64]string{} // it may have made modules
-	out := itemsOut{Items: []ItemView{}}
-	for _, it := range items {
-		c.record("create_items", "item", it.ID, it.ProjectID, it.UpdatedAt, 0, nil,
-			map[string]any{"title": it.Title, "type": it.Type, "status": it.Status})
-		it.AIChange = &store.AIChange{Client: c.client, Action: "create_items", At: it.UpdatedAt}
-		out.Items = append(out.Items, w.item(it, false))
-	}
 	return out, nil
+}
+
+// minSimilar is how many characters the shorter of two titles must have
+// for one holding the other to count as alike.
+const minSimilar = 6
+
+// maxSimilar is how many alike items create_items names for a new one.
+const maxSimilar = 3
+
+// normTitle makes titles comparable: trimmed, Latin letters in lower case,
+// runs of white space as one space, without the punctuation at the end.
+func normTitle(title string) string {
+	t := strings.ToLower(strings.Join(strings.Fields(title), " "))
+	return strings.TrimRightFunc(t, func(r rune) bool { return unicode.IsPunct(r) || unicode.IsSpace(r) })
+}
+
+// findDuplicates compares the titles of a batch with those of the items of
+// the project not done. The same title under the same parent, or as an
+// earlier item of the batch under the same, is a duplicate unless allowed;
+// one title holding the other is alike, listed by the place of the new item
+// in the batch. Done items are left out: a problem may well come back.
+func findDuplicates(news []newItemIn, existing []store.Item) ([]duplicateEntry, map[int][]ItemRef) {
+	type key struct{ parent, title string }
+	open := map[key]store.Item{}
+	var undone []store.Item
+	for _, it := range existing {
+		if it.Status == store.StatusDone {
+			continue
+		}
+		undone = append(undone, it)
+		k := key{"item:" + strconv.FormatInt(it.ParentID, 10), normTitle(it.Title)}
+		if _, ok := open[k]; !ok {
+			open[k] = it
+		}
+	}
+	var dups []duplicateEntry
+	similar := map[int][]ItemRef{}
+	batch := map[key]int{}
+	for i, x := range news {
+		title := normTitle(x.Title)
+		parent := "item:" + strconv.FormatInt(x.Parent, 10)
+		if x.ParentInBatch > 0 {
+			parent = "batch:" + strconv.Itoa(x.ParentInBatch)
+		}
+		k := key{parent, title}
+		if !x.AllowDuplicate && title != "" {
+			if it, ok := open[k]; ok {
+				dups = append(dups, duplicateEntry{Index: i + 1, Title: x.Title, Existing: itemRef(it)})
+				continue
+			}
+			if j, ok := batch[k]; ok {
+				dups = append(dups, duplicateEntry{Index: i + 1, Title: x.Title, Existing: ItemRef{Title: news[j].Title}})
+				continue
+			}
+		}
+		batch[k] = i
+		for _, it := range undone {
+			if len(similar[i]) < maxSimilar && alike(title, normTitle(it.Title)) {
+				similar[i] = append(similar[i], itemRef(it))
+			}
+		}
+	}
+	return dups, similar
+}
+
+// alike tells whether one of two titles, other than each other, holds the
+// other, the shorter long enough to mean something.
+func alike(a, b string) bool {
+	if a == b || a == "" || b == "" {
+		return false
+	}
+	if utf8.RuneCountInString(a) > utf8.RuneCountInString(b) {
+		a, b = b, a
+	}
+	return utf8.RuneCountInString(a) >= minSimilar && strings.Contains(b, a)
 }
 
 // ---- update_item ----
@@ -269,6 +398,21 @@ func updateItem(_ context.Context, c *call, in updateItemIn) (itemOutOne, error)
 	if in.Title == nil && in.Type == nil && in.Module == nil && in.Deeplink == nil && in.Note == nil && !in.LinkSession && len(in.Images) == 0 {
 		return itemOutOne{}, fmt.Errorf("没有要改的内容")
 	}
+	replace := false
+	switch in.NoteMode {
+	case "", "append":
+	case "replace":
+		replace = true
+		if in.ExpectedUpdatedAt == 0 {
+			return itemOutOne{}, fmt.Errorf("整段替换备注时必须带 expectedUpdatedAt（先用 get_item 读到最新的备注和 updatedAt）")
+		}
+		if len(in.Images) > 0 {
+			return itemOutOne{}, fmt.Errorf("整段替换备注时请把图片写进 note（![](image:…)），不要用 images")
+		}
+	default:
+		return itemOutOne{}, fmt.Errorf("noteMode 只能是 append 或 replace")
+	}
+	// Before the transaction: what comes from files on this machine.
 	if in.LinkSession {
 		if in.Deeplink != nil {
 			return itemOutOne{}, fmt.Errorf("deeplink 和 linkSession 只能二选一")
@@ -279,93 +423,95 @@ func updateItem(_ context.Context, c *call, in updateItemIn) (itemOutOne, error)
 		}
 		in.Deeplink = &link
 	}
-	replace := false
-	switch in.NoteMode {
-	case "", "append":
-	case "replace":
-		replace = true
-		if in.ExpectedUpdatedAt == 0 {
-			return itemOutOne{}, fmt.Errorf("整段替换备注时必须带 expectedUpdatedAt（先用 get_item 读到最新的备注和 updatedAt）")
-		}
-	default:
-		return itemOutOne{}, fmt.Errorf("noteMode 只能是 append 或 replace")
-	}
-	b := c.s.b
-	it, err := b.Item(in.ID)
-	if err != nil {
-		return itemOutOne{}, err
-	}
-	if in.ExpectedUpdatedAt != 0 && it.UpdatedAt != in.ExpectedUpdatedAt {
-		return itemOutOne{}, conflict(b.LocalPaths(it.Note), it.UpdatedAt)
-	}
-	w, err := load(b)
-	if err != nil {
-		return itemOutOne{}, err
-	}
 	if len(in.Images) > 0 {
-		if in.Note == nil {
-			in.Note = new(string)
+		note := ""
+		if in.Note != nil {
+			note = *in.Note
 		}
-		if replace {
-			return itemOutOne{}, fmt.Errorf("整段替换备注时请把图片写进 note（![](image:…)），不要用 images")
-		}
-		if *in.Note, err = c.withImages(*in.Note, in.Images); err != nil {
+		note, err := c.withImages(note, in.Images)
+		if err != nil {
 			return itemOutOne{}, err
 		}
+		in.Note = &note
 	}
-	prevAt := it.UpdatedAt
-	before, after := map[string]any{}, map[string]any{}
-	// The notes first: with the time read, before the other fields move it.
-	if in.Note != nil {
-		if b.Editing("note", it.ID) {
-			return itemOutOne{}, editing("备注")
+	var out itemOutOne
+	err := c.atomic(func(c *call) error {
+		b := c.b
+		it, err := b.Item(in.ID)
+		if err != nil {
+			return err
 		}
-		before["note"] = it.Note
-		if it, err = b.WriteItemNote(it.ID, *in.Note, replace, in.ExpectedUpdatedAt); err != nil {
-			if cf, ok := store.IsConflict(err); ok {
-				return itemOutOne{}, conflict(b.LocalPaths(cf.Current), cf.UpdatedAt)
+		if in.ExpectedUpdatedAt != 0 && it.UpdatedAt != in.ExpectedUpdatedAt {
+			return conflict(b.LocalPaths(it.Note), it.UpdatedAt)
+		}
+		w, err := load(b)
+		if err != nil {
+			return err
+		}
+		if err := c.mayWrite(w, it.ProjectID); err != nil {
+			return err
+		}
+		prevAt := it.UpdatedAt
+		before, after := map[string]any{}, map[string]any{}
+		// The notes first: with the time read, before the other fields move it.
+		if in.Note != nil {
+			if b.Editing("note", it.ID) {
+				return editing("备注")
 			}
-			return itemOutOne{}, err
-		}
-		after["note"] = it.Note
-	}
-	if in.Title != nil {
-		before["title"] = it.Title
-		if it, err = b.SetItemTitle(it.ID, *in.Title); err != nil {
-			return itemOutOne{}, err
-		}
-		after["title"] = it.Title
-	}
-	if in.Type != nil {
-		before["type"] = it.Type
-		if it, err = b.SetItemType(it.ID, store.ItemType(*in.Type)); err != nil {
-			return itemOutOne{}, err
-		}
-		after["type"] = it.Type
-	}
-	if in.Module != nil {
-		var module int64
-		if *in.Module != "" && *in.Module != "未分类" {
-			if module, err = w.moduleID(it.ProjectID, *in.Module); err != nil {
-				return itemOutOne{}, err
+			before["note"] = it.Note
+			if it, err = b.WriteItemNote(it.ID, *in.Note, replace, in.ExpectedUpdatedAt); err != nil {
+				if cf, ok := store.IsConflict(err); ok {
+					return conflict(b.LocalPaths(cf.Current), cf.UpdatedAt)
+				}
+				return err
 			}
+			after["note"] = it.Note
 		}
-		before["moduleId"] = it.ModuleID
-		if it, err = b.SetItemModule(it.ID, module); err != nil {
-			return itemOutOne{}, err
+		if in.Title != nil {
+			before["title"] = it.Title
+			if it, err = b.SetItemTitle(it.ID, *in.Title); err != nil {
+				return err
+			}
+			after["title"] = it.Title
 		}
-		after["moduleId"] = it.ModuleID
+		if in.Type != nil {
+			before["type"] = it.Type
+			if it, err = b.SetItemType(it.ID, store.ItemType(*in.Type)); err != nil {
+				return err
+			}
+			after["type"] = it.Type
+		}
+		if in.Module != nil {
+			var module int64
+			if *in.Module != "" && *in.Module != "未分类" {
+				if module, err = w.moduleID(it.ProjectID, *in.Module); err != nil {
+					return err
+				}
+			}
+			before["moduleId"] = it.ModuleID
+			if it, err = b.SetItemModule(it.ID, module); err != nil {
+				return err
+			}
+			after["moduleId"] = it.ModuleID
+		}
+		if in.Deeplink != nil {
+			before["deeplink"] = it.Deeplink
+			if it, err = b.SetItemDeeplink(it.ID, *in.Deeplink); err != nil {
+				return err
+			}
+			after["deeplink"] = it.Deeplink
+		}
+		if err := c.record("update_item", "item", it.ID, it.ProjectID, it.UpdatedAt, prevAt, before, after); err != nil {
+			return err
+		}
+		it.AIChange = &store.AIChange{Client: c.client, Action: "update_item", At: it.UpdatedAt}
+		out.Item = w.item(it, false)
+		return nil
+	})
+	if err != nil {
+		return itemOutOne{}, err
 	}
-	if in.Deeplink != nil {
-		before["deeplink"] = it.Deeplink
-		if it, err = b.SetItemDeeplink(it.ID, *in.Deeplink); err != nil {
-			return itemOutOne{}, err
-		}
-		after["deeplink"] = it.Deeplink
-	}
-	c.record("update_item", "item", it.ID, it.ProjectID, it.UpdatedAt, prevAt, before, after)
-	it.AIChange = &store.AIChange{Client: c.client, Action: "update_item", At: it.UpdatedAt}
-	return itemOutOne{Item: w.item(it, false)}, nil
+	return out, nil
 }
 
 // ---- set_item_status ----
@@ -393,7 +539,7 @@ func setItemStatus(_ context.Context, c *call, in setStatusIn) (setStatusOut, er
 	}
 	var at int64
 	switch in.Status {
-	case "todo", "doing", "done", "reopen":
+	case "todo", "doing", "done", statusReopen:
 	case "scheduled":
 		if in.ScheduledAt == "" {
 			return setStatusOut{}, fmt.Errorf("定时要带 scheduledAt")
@@ -404,36 +550,50 @@ func setItemStatus(_ context.Context, c *call, in setStatusIn) (setStatusOut, er
 	default:
 		return setStatusOut{}, fmt.Errorf("未知的状态：%s（可以是 todo / doing / done / scheduled / reopen）", in.Status)
 	}
-	b := c.s.b
-	w, err := load(b)
-	if err != nil {
-		return setStatusOut{}, err
-	}
 	out := setStatusOut{Items: []ItemView{}}
+	// Each item in a transaction of its own: one that fails leaves the
+	// others changed, each with its record.
 	for _, id := range ids {
-		was, err := b.Item(id)
+		var view ItemView
+		err := c.atomic(func(c *call) error {
+			b := c.b
+			was, err := b.Item(id)
+			if err != nil {
+				return err
+			}
+			w, err := load(b)
+			if err != nil {
+				return err
+			}
+			if err := c.mayWrite(w, was.ProjectID); err != nil {
+				return err
+			}
+			var it store.Item
+			switch in.Status {
+			case statusReopen:
+				it, err = b.ReopenItem(id)
+			case "scheduled":
+				it, err = b.ScheduleItem(id, at)
+			default:
+				it, err = b.SetItemStatus(id, store.ItemStatus(in.Status))
+			}
+			if err != nil {
+				return err
+			}
+			if err := c.record("set_item_status", "item", it.ID, it.ProjectID, it.UpdatedAt, was.UpdatedAt,
+				map[string]any{"status": was.Status, "scheduledAt": was.ScheduledAt, "startedAt": was.StartedAt, "doneAt": was.DoneAt, "doneWith": was.DoneWith},
+				map[string]any{"status": it.Status, "scheduledAt": it.ScheduledAt}); err != nil {
+				return err
+			}
+			it.AIChange = &store.AIChange{Client: c.client, Action: "set_item_status", At: it.UpdatedAt}
+			view = w.item(it, false)
+			return nil
+		})
 		if err != nil {
 			out.Failed = append(out.Failed, failure{ID: id, Error: err.Error()})
 			continue
 		}
-		var it store.Item
-		switch in.Status {
-		case "reopen":
-			it, err = b.ReopenItem(id)
-		case "scheduled":
-			it, err = b.ScheduleItem(id, at)
-		default:
-			it, err = b.SetItemStatus(id, store.ItemStatus(in.Status))
-		}
-		if err != nil {
-			out.Failed = append(out.Failed, failure{ID: id, Error: err.Error()})
-			continue
-		}
-		c.record("set_item_status", "item", it.ID, it.ProjectID, it.UpdatedAt, was.UpdatedAt,
-			map[string]any{"status": was.Status, "scheduledAt": was.ScheduledAt, "startedAt": was.StartedAt, "doneAt": was.DoneAt, "doneWith": was.DoneWith},
-			map[string]any{"status": it.Status, "scheduledAt": it.ScheduledAt})
-		it.AIChange = &store.AIChange{Client: c.client, Action: "set_item_status", At: it.UpdatedAt}
-		out.Items = append(out.Items, w.item(it, false))
+		out.Items = append(out.Items, view)
 	}
 	if len(out.Items) == 0 {
 		msgs := make([]string, len(out.Failed))
@@ -485,50 +645,63 @@ func updateProject(_ context.Context, c *call, in updateProjectIn) (projectOutOn
 			return projectOutOne{}, fmt.Errorf("未知的阶段：%s", in.Stage)
 		}
 	}
-	b := c.s.b
-	w, err := load(b)
-	if err != nil {
-		return projectOutOne{}, err
-	}
-	p, err := w.findProject(in.Project, in.Org)
-	if err != nil {
-		return projectOutOne{}, err
-	}
-	if in.ExpectedUpdatedAt != 0 && p.UpdatedAt != in.ExpectedUpdatedAt {
-		return projectOutOne{}, conflict(b.LocalPaths(p.Description), p.UpdatedAt)
-	}
-	prevAt := p.UpdatedAt
-	before, after := map[string]any{}, map[string]any{}
-	if in.Description != nil {
-		if b.Editing("description", p.ID) {
-			return projectOutOne{}, editing("项目说明")
+	var out projectOutOne
+	err := c.atomic(func(c *call) error {
+		b := c.b
+		w, err := load(b)
+		if err != nil {
+			return err
 		}
-		before["description"] = p.Description
-		if p, err = b.WriteProjectDescription(p.ID, *in.Description, replace, in.ExpectedUpdatedAt); err != nil {
-			if cf, ok := store.IsConflict(err); ok {
-				return projectOutOne{}, conflict(b.LocalPaths(cf.Current), cf.UpdatedAt)
+		p, err := w.findProject(in.Project, in.Org)
+		if err != nil {
+			return err
+		}
+		if err := c.mayWrite(w, p.ID); err != nil {
+			return err
+		}
+		if in.ExpectedUpdatedAt != 0 && p.UpdatedAt != in.ExpectedUpdatedAt {
+			return conflict(b.LocalPaths(p.Description), p.UpdatedAt)
+		}
+		prevAt := p.UpdatedAt
+		before, after := map[string]any{}, map[string]any{}
+		if in.Description != nil {
+			if b.Editing("description", p.ID) {
+				return editing("项目说明")
 			}
-			return projectOutOne{}, err
+			before["description"] = p.Description
+			if p, err = b.WriteProjectDescription(p.ID, *in.Description, replace, in.ExpectedUpdatedAt); err != nil {
+				if cf, ok := store.IsConflict(err); ok {
+					return conflict(b.LocalPaths(cf.Current), cf.UpdatedAt)
+				}
+				return err
+			}
+			after["description"] = p.Description
 		}
-		after["description"] = p.Description
-	}
-	if in.Stage != "" && store.ProjectStage(in.Stage) != p.Stage {
-		before["stage"], before["stageAt"] = p.Stage, p.StageAt
-		if p, err = b.SetProjectStage(p.ID, store.ProjectStage(in.Stage)); err != nil {
-			return projectOutOne{}, err
+		if in.Stage != "" && store.ProjectStage(in.Stage) != p.Stage {
+			before["stage"], before["stageAt"] = p.Stage, p.StageAt
+			if p, err = b.SetProjectStage(p.ID, store.ProjectStage(in.Stage)); err != nil {
+				return err
+			}
+			after["stage"], after["stageAt"] = p.Stage, p.StageAt
 		}
-		after["stage"], after["stageAt"] = p.Stage, p.StageAt
-	}
-	if in.Name != "" {
-		before["name"] = p.Name
-		if p, err = b.RenameProject(p.ID, in.Name); err != nil {
-			return projectOutOne{}, err
+		if in.Name != "" {
+			before["name"] = p.Name
+			if p, err = b.RenameProject(p.ID, in.Name); err != nil {
+				return err
+			}
+			after["name"] = p.Name
 		}
-		after["name"] = p.Name
+		if err := c.record("update_project", "project", p.ID, p.ID, p.UpdatedAt, prevAt, before, after); err != nil {
+			return err
+		}
+		p.AIChange = &store.AIChange{Client: c.client, Action: "update_project", At: p.UpdatedAt}
+		out = projectOutOne{Project: w.project(p), Description: b.LocalPaths(p.Description)}
+		return nil
+	})
+	if err != nil {
+		return projectOutOne{}, err
 	}
-	c.record("update_project", "project", p.ID, p.ID, p.UpdatedAt, prevAt, before, after)
-	p.AIChange = &store.AIChange{Client: c.client, Action: "update_project", At: p.UpdatedAt}
-	return projectOutOne{Project: w.project(p), Description: b.LocalPaths(p.Description)}, nil
+	return out, nil
 }
 
 // ---- create_module ----
@@ -547,26 +720,37 @@ type createModuleOut struct {
 }
 
 func createModule(_ context.Context, c *call, in createModuleIn) (createModuleOut, error) {
-	w, err := load(c.s.b)
-	if err != nil {
-		return createModuleOut{}, err
-	}
-	p, err := w.findProject(in.Project, in.Org)
-	if err != nil {
-		return createModuleOut{}, err
-	}
-	name := strings.TrimSpace(in.Name)
-	for id, n := range w.moduleNames(p.ID) {
-		if strings.EqualFold(n, name) {
-			return createModuleOut{ID: id, Name: n, Existed: true}, nil
+	var out createModuleOut
+	err := c.atomic(func(c *call) error {
+		w, err := load(c.b)
+		if err != nil {
+			return err
 		}
-	}
-	m, err := c.s.b.CreateModule(p.ID, name)
+		p, err := w.findProject(in.Project, in.Org)
+		if err != nil {
+			return err
+		}
+		if err := c.mayWrite(w, p.ID); err != nil {
+			return err
+		}
+		name := strings.TrimSpace(in.Name)
+		for id, n := range w.moduleNames(p.ID) {
+			if strings.EqualFold(n, name) {
+				out = createModuleOut{ID: id, Name: n, Existed: true}
+				return nil
+			}
+		}
+		m, err := c.b.CreateModule(p.ID, name)
+		if err != nil {
+			return err
+		}
+		out = createModuleOut{ID: m.ID, Name: m.Name}
+		return c.record("create_module", "module", m.ID, p.ID, 0, 0, nil, map[string]any{"name": m.Name})
+	})
 	if err != nil {
 		return createModuleOut{}, err
 	}
-	c.record("create_module", "module", m.ID, p.ID, 0, 0, nil, map[string]any{"name": m.Name})
-	return createModuleOut{ID: m.ID, Name: m.Name}, nil
+	return out, nil
 }
 
 // ---- link_items ----
@@ -584,26 +768,40 @@ type linkOut struct {
 }
 
 func linkItems(_ context.Context, c *call, in linkIn) (linkOut, error) {
-	b := c.s.b
-	from, err := b.Item(in.Before)
-	if err != nil {
-		return linkOut{}, err
-	}
-	to, err := b.Item(in.After)
-	if err != nil {
-		return linkOut{}, err
-	}
-	if in.Remove {
-		if err := b.RemoveDep(from.ID, to.ID); err != nil {
-			return linkOut{}, err
+	var out linkOut
+	err := c.atomic(func(c *call) error {
+		b := c.b
+		from, err := b.Item(in.Before)
+		if err != nil {
+			return err
 		}
-	} else if _, err := b.AddDep(from.ID, to.ID); err != nil {
+		to, err := b.Item(in.After)
+		if err != nil {
+			return err
+		}
+		w, err := load(b)
+		if err != nil {
+			return err
+		}
+		if err := c.mayWrite(w, to.ProjectID, from.ProjectID); err != nil {
+			return err
+		}
+		if in.Remove {
+			if err := b.RemoveDep(from.ID, to.ID); err != nil {
+				return err
+			}
+		} else if _, err := b.AddDep(from.ID, to.ID); err != nil {
+			return err
+		}
+		action := map[bool]string{false: "add", true: "remove"}[in.Remove]
+		out = linkOut{Before: itemRef(from), After: itemRef(to), Linked: !in.Remove}
+		return c.record("link_items", "dep", to.ID, to.ProjectID, 0, 0, nil,
+			map[string]any{"before": from.ID, "after": to.ID, "change": action, "beforeTitle": from.Title, "title": to.Title})
+	})
+	if err != nil {
 		return linkOut{}, err
 	}
-	action := map[bool]string{false: "add", true: "remove"}[in.Remove]
-	c.record("link_items", "dep", to.ID, to.ProjectID, 0, 0, nil,
-		map[string]any{"before": from.ID, "after": to.ID, "change": action, "beforeTitle": from.Title, "title": to.Title})
-	return linkOut{Before: itemRef(from), After: itemRef(to), Linked: !in.Remove}, nil
+	return out, nil
 }
 
 // ---- move_items ----
@@ -624,79 +822,110 @@ func moveItems(_ context.Context, c *call, in moveIn) (itemsOut, error) {
 	if (in.Project == "") == (in.Anchor == 0) {
 		return itemsOut{}, fmt.Errorf("请在 project 和 anchor 里选一个")
 	}
-	b := c.s.b
-	w, err := load(b)
+	place := store.Place(in.Place)
+	if in.Project == "" && place != store.PlaceBefore && place != store.PlaceAfter && place != store.PlaceInside {
+		return itemsOut{}, fmt.Errorf("place 只能是 before、after 或 inside")
+	}
+	out := itemsOut{Items: []ItemView{}}
+	// The whole batch in one transaction: one that cannot move, none moves.
+	err = c.atomic(func(c *call) error {
+		w, err := load(c.b)
+		if err != nil {
+			return err
+		}
+		if in.Project != "" {
+			return c.moveToProject(w, ids, in, &out)
+		}
+		return c.moveBeside(w, ids, in.Anchor, place, &out)
+	})
 	if err != nil {
 		return itemsOut{}, err
 	}
-	out := itemsOut{Items: []ItemView{}}
-	if in.Project != "" {
-		p, err := w.findProject(in.Project, in.Org)
-		if err != nil {
-			return itemsOut{}, err
-		}
-		was := map[int64]store.Item{}
-		spots := map[int64]map[string]any{}
-		for _, id := range ids {
-			it, err := b.Item(id)
-			if err != nil {
-				return itemsOut{}, fmt.Errorf("%d：%w", id, err)
-			}
-			was[id], spots[id] = it, c.spot(it)
-		}
-		items, err := b.MoveItemsToProject(ids, p.ID)
-		if err != nil {
-			return itemsOut{}, err
-		}
-		for _, it := range items {
-			// Those under another of ids went along with it: undoing its move brings them back.
-			if was[it.ID].ProjectID != it.ProjectID && it.ParentID == 0 {
-				c.record("move_items", "item", it.ID, it.ProjectID, 0, was[it.ID].UpdatedAt, spots[it.ID],
-					map[string]any{"projectId": it.ProjectID, "parentId": it.ParentID, "title": it.Title})
-			}
-			out.Items = append(out.Items, w.item(it, true))
-		}
-		return out, nil
+	return out, nil
+}
+
+// moveToProject moves the items ids to the project in.Project names.
+func (c *call) moveToProject(w *world, ids []int64, in moveIn, out *itemsOut) error {
+	b := c.b
+	p, err := w.findProject(in.Project, in.Org)
+	if err != nil {
+		return err
 	}
-	place := store.Place(in.Place)
-	switch place {
-	case store.PlaceBefore, store.PlaceInside:
-	case store.PlaceAfter:
-		// One after another right after the anchor would come out reversed.
-		ids = slices.Clone(ids)
-		slices.Reverse(ids)
-	default:
-		return itemsOut{}, fmt.Errorf("place 只能是 before、after 或 inside")
-	}
+	was := map[int64]store.Item{}
+	spots := map[int64]map[string]any{}
+	projects := []int64{p.ID}
 	for _, id := range ids {
+		it, err := b.Item(id)
+		if err != nil {
+			return fmt.Errorf("%d：%w", id, err)
+		}
+		was[id], spots[id] = it, c.spot(it)
+		projects = append(projects, it.ProjectID)
+	}
+	if err := c.mayWrite(w, projects...); err != nil {
+		return err
+	}
+	items, err := b.MoveItemsToProject(ids, p.ID)
+	if err != nil {
+		return err
+	}
+	for _, it := range items {
+		// Those under another of ids went along with it: undoing its move brings them back.
+		if was[it.ID].ProjectID != it.ProjectID && it.ParentID == 0 {
+			if err := c.record("move_items", "item", it.ID, it.ProjectID, 0, was[it.ID].UpdatedAt, spots[it.ID],
+				map[string]any{"projectId": it.ProjectID, "parentId": it.ParentID, "title": it.Title}); err != nil {
+				return err
+			}
+		}
+		out.Items = append(out.Items, w.item(it, true))
+	}
+	return nil
+}
+
+// moveBeside moves the items ids, in their order, before, after or inside
+// the item anchor.
+func (c *call) moveBeside(w *world, ids []int64, anchor int64, place store.Place, out *itemsOut) error {
+	b := c.b
+	a, err := b.Item(anchor)
+	if err != nil {
+		return fmt.Errorf("anchor %d：%w", anchor, err)
+	}
+	order := slices.Clone(ids)
+	if place == store.PlaceAfter {
+		// One after another right after the anchor would come out reversed.
+		slices.Reverse(order)
+	}
+	for _, id := range order {
 		// Where each was right before it moved: undone the last first, each
 		// finds the items around it as they were.
 		was, err := b.Item(id)
 		if err != nil {
-			return out, fmt.Errorf("移动 %d：%w", id, err)
+			return fmt.Errorf("移动 %d：%w", id, err)
+		}
+		if err := c.mayWrite(w, was.ProjectID, a.ProjectID); err != nil {
+			return err
 		}
 		spot := c.spot(was)
-		if err := b.MoveItem(id, in.Anchor, place); err != nil {
-			return out, fmt.Errorf("移动 %d：%w", id, err)
+		if err := b.MoveItem(id, anchor, place); err != nil {
+			return fmt.Errorf("移动 %d：%w", id, err)
 		}
 		it, err := b.Item(id)
 		if err != nil {
-			return out, err
+			return err
 		}
-		c.record("move_items", "item", it.ID, it.ProjectID, 0, was.UpdatedAt, spot,
-			map[string]any{"projectId": it.ProjectID, "parentId": it.ParentID, "anchor": in.Anchor, "place": place, "title": it.Title})
-	}
-	if place == store.PlaceAfter {
-		slices.Reverse(ids)
+		if err := c.record("move_items", "item", it.ID, it.ProjectID, 0, was.UpdatedAt, spot,
+			map[string]any{"projectId": it.ProjectID, "parentId": it.ParentID, "anchor": anchor, "place": place, "title": it.Title}); err != nil {
+			return err
+		}
 	}
 	for _, id := range ids {
 		it, err := b.Item(id)
 		if err != nil {
-			return out, err
+			return err
 		}
 		out.Items = append(out.Items, w.item(it, false))
 	}
-	return out, nil
+	return nil
 }
 
 // ---- trash_items ----
@@ -717,41 +946,60 @@ func trashItems(_ context.Context, c *call, in trashIn) (trashOut, error) {
 	if err != nil {
 		return trashOut{}, err
 	}
-	b := c.s.b
-	var was []store.Item
-	for _, id := range ids {
-		it, err := b.Item(id)
+	var out trashOut
+	err = c.atomic(func(c *call) error {
+		b := c.b
+		w, err := load(b)
 		if err != nil {
-			return trashOut{}, fmt.Errorf("%d：%w", id, err)
+			return err
 		}
-		was = append(was, it)
-	}
-	batch, err := b.TrashItems(ids)
+		var was []store.Item
+		for _, id := range ids {
+			it, err := b.Item(id)
+			if err != nil {
+				return fmt.Errorf("%d：%w", id, err)
+			}
+			if err := c.mayWrite(w, it.ProjectID); err != nil {
+				return err
+			}
+			was = append(was, it)
+		}
+		batch, err := b.TrashItems(ids)
+		if err != nil {
+			return err
+		}
+		for _, it := range was {
+			if err := c.record("trash_items", "item", it.ID, it.ProjectID, 0, 0,
+				map[string]any{"title": it.Title, "status": it.Status}, map[string]any{"batch": batch}); err != nil {
+				return err
+			}
+		}
+		out = trashOut{Batch: batch, Trashed: len(was), Note: "已移进回收站，用户可以在 Vibe Atlas 的回收站里恢复。"}
+		return nil
+	})
 	if err != nil {
 		return trashOut{}, err
 	}
-	for _, it := range was {
-		c.record("trash_items", "item", it.ID, it.ProjectID, 0, 0, map[string]any{"title": it.Title, "status": it.Status}, map[string]any{"batch": batch})
-	}
-	return trashOut{Batch: batch, Trashed: len(was), Note: "已移进回收站，用户可以在 Vibe Atlas 的回收站里恢复。"}, nil
+	return out, nil
 }
 
 func writeTools(s *Service) []tool {
 	return []tool{
 		addTool(s, &sdk.Tool{Name: "create_items", Annotations: writes("记改进点", false, false),
-			Description: "把一件或几件要做的事记成改进点（改进 / bug / 新需求），可以带备注、模块、子改进点。一条改进点就是一件可以单独交给 AI 做完的事。"}, createItems),
+			Description: "把一件或几件要做的事记成改进点（改进 / bug / 新需求），可以带备注、模块、子改进点。一条改进点就是一件可以单独交给 AI 做完的事。" +
+				"记之前先用 search 看有没有：同一个上级下已有标题相同的未完成条目时，整批拒绝（duplicate）；标题相近的照常新建，返回里的 similar 列出相近的，请告诉用户。"}, createItems),
 		addTool(s, &sdk.Tool{Name: "update_item", Annotations: writes("改改进点", false, false),
-			Description: "改一条改进点的标题、类型、模块、链接或备注。备注默认追加；整段替换时必须带 expectedUpdatedAt。用户正在编辑这条备注时会被拒绝。"}, updateItem),
+			Description: "改一条改进点的标题、类型、模块、链接或备注。备注默认追加；整段替换时必须带 expectedUpdatedAt。用户正在编辑这条备注时会被拒绝。一次调用里有一项改不了，就一项都不改。"}, updateItem),
 		addTool(s, &sdk.Tool{Name: "set_item_status", Annotations: writes("改状态", false, true),
-			Description: "改改进点的状态：开始（doing）、完成（done）、退回待办（todo）、定时（scheduled）或重新打开（reopen）。进度由用户掌控：只在用户明确要求时使用。完成一条时，它下面没做完的子改进点会一起完成。"}, setItemStatus),
+			Description: "改改进点的状态：开始（doing）、完成（done）、退回待办（todo）、定时（scheduled）或重新打开（reopen）。进度由用户掌控：只在用户明确要求时使用。完成一条时，它下面没做完的子改进点会一起完成。每条分开改：改不了的列在 failed 里，其余照常。"}, setItemStatus),
 		addTool(s, &sdk.Tool{Name: "update_project", Annotations: writes("改项目", false, false),
-			Description: "改项目说明（默认追加）、阶段或名称。阶段和名称需要「完全」权限，只在用户要求时改。"}, updateProject),
+			Description: "改项目说明（默认追加）、阶段或名称。阶段和名称需要「完全」权限，只在用户要求时改。一次调用里有一项改不了，就一项都不改。"}, updateProject),
 		addTool(s, &sdk.Tool{Name: "create_module", Annotations: writes("新建模块", false, true),
 			Description: "在项目里新建一个模块（比如武器系统、UI）。已有同名模块时直接返回它。"}, createModule),
 		addTool(s, &sdk.Tool{Name: "link_items", Annotations: writes("设置前置", false, true),
 			Description: "设置或去掉两条改进点的先后关系：before 是前置（先做），after 是后续（等前置做完）。只用来提示顺序，不会改状态。子改进点是拆分，前置是先后，两者不同。"}, linkItems),
 		addTool(s, &sdk.Tool{Name: "move_items", Annotations: writes("移动改进点", false, false),
-			Description: "移动改进点：移到另一个项目（project），或在同一个项目里放到某条的前面、后面或里面（anchor + place）。子改进点跟着走。"}, moveItems),
+			Description: "移动改进点：移到另一个项目（project），或在同一个项目里放到某条的前面、后面或里面（anchor + place）。子改进点跟着走。整批一起：有一条不能移，就一条都不动。"}, moveItems),
 		addTool(s, &sdk.Tool{Name: "trash_items", Annotations: writes("移进回收站", true, false),
 			Description: "把改进点移进回收站（用户可以恢复）。只在用户要求删除时使用，不要为了「整理」删除用户的记录。"}, trashItems),
 	}

@@ -431,6 +431,8 @@ func TestOpenUpgradesVersion9(t *testing.T) {
 	delete(after, "ai_changes_by_at")
 	delete(after, "ai_changes_by_target")
 	delete(after, "ai_changes_by_session")
+	// Migration 13 adds the conversation to it (TestOpenUpgradesVersion13).
+	delete(after, "ai_changes_by_agent_session")
 	if !maps.Equal(before, after) {
 		t.Fatalf("shape before %v, after %v", before, after)
 	}
@@ -474,4 +476,3 @@ func TestOpenUpgradesVersion9(t *testing.T) {
 		t.Fatalf("the other project lost its items: %+v", got)
 	}
 }
-

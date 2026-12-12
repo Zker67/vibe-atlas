@@ -12,8 +12,8 @@
 - **枚举**：参数和返回都用英文枚举值（`todo` / `doing` / `scheduled` / `done`，`improve` / `bug` / `feature`，`planning` / `developing` / `testing` / `live` / `paused` / `finished`）。返回里同时带中文名字段 `statusLabel`、`typeLabel`、`stageLabel`，方便 AI 用用户熟悉的词回答。
 - **定位项目**：凡是要传项目的地方，都接受 `project`，可以是 id（数字）、名称（不区分大小写），也可以是本机路径（匹配项目绑定的文件夹）。找不到时返回错误，并附上最接近的 3 个项目名。名称在不同组织重名时（规则上不会发生，因为名称跨组织唯一），返回错误让 AI 改用 id。杂务用 `chores` 或 `杂务` 加可选的 `org` 定位。
 - **时间**：返回用 ISO 8601 本地时间字符串，再附毫秒字段；参数接受 ISO 8601 或毫秒。
-- **返回格式**：同时给 `structuredContent`（JSON，带输出 schema）和一段简短的文字摘要（`content` 文本），兼容只读文字的客户端。
-- **体量**：列表默认不带备注；`get_item` 的备注超过 20000 字时截断，并给出 `noteTruncated: true` 和总长度；列表默认每页 200 条，用 `cursor` 翻页。
+- **返回格式**：同时给 `structuredContent`（JSON，带输出 schema）和一段简短的文字摘要（`content` 文本），兼容只读文字的客户端。（实际：文本内容是同一份 JSON，SDK 的默认做法，没有另写摘要；见 [加固计划 03](../2026-12-11-mcp-hardening/03-contract.md)。）
+- **体量**：列表默认不带备注；`get_item` 的备注超过 20000 字时截断，并给出 `noteTruncated: true` 和总长度；列表默认每页 200 条，用 `cursor` 翻页。（已改：列表用精简的 `ItemLine`，`list_items` 默认每页 80 条、`limit` 最多 200；见 [加固计划 03](../2026-12-11-mcp-hardening/03-contract.md)。）
 - **错误**：规则不满足时，`store.Error` 的中文信息原样作为工具错误返回（`isError: true`），AI 能看懂并自己修正；权限不够、正在编辑、版本冲突这三类错误有固定的 `code`（见 [04](./04-safety.md)）。
 - **注解**：读工具设 `readOnlyHint: true`；`trash_items` 设 `destructiveHint: true`；其他写工具设 `destructiveHint: false`、`idempotentHint` 按实际情况设置。
 - **档位**：每个工具标出最低档位。服务只注册当前档位允许的工具，档位变了就发 `tools/list_changed`；处理函数里再检查一遍档位（双重保险）。

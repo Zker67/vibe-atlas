@@ -17,7 +17,7 @@ func (s *Store) ProjectActivity(orgID, since int64) ([]ProjectActivity, error) {
 	if _, err := s.Org(orgID); err != nil {
 		return nil, err
 	}
-	rows, err := s.db.Query(`SELECT p.id, MAX(p.updated_at, COALESCE(MAX(i.updated_at), 0))
+	rows, err := s.conn().Query(`SELECT p.id, MAX(p.updated_at, COALESCE(MAX(i.updated_at), 0))
 		FROM projects p LEFT JOIN items i ON i.project_id = p.id
 		WHERE p.org_id = ? GROUP BY p.id ORDER BY p.kind = 'chores', p.sort_order, p.id`, orgID)
 	if err != nil {
@@ -39,7 +39,7 @@ func (s *Store) ProjectActivity(orgID, since int64) ([]ProjectActivity, error) {
 		return nil, err
 	}
 
-	rows, err = s.db.Query(`SELECT i.project_id, i.done_at FROM items i JOIN projects p ON p.id = i.project_id
+	rows, err = s.conn().Query(`SELECT i.project_id, i.done_at FROM items i JOIN projects p ON p.id = i.project_id
 		WHERE p.org_id = ? AND i.status = 'done' AND i.done_at >= ? ORDER BY i.done_at, i.id`, orgID, since)
 	if err != nil {
 		return nil, err

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -21,6 +22,7 @@ import (
 // Keys of the settings table for MCP.
 const (
 	keyMCPTier  = "mcpTier"
+	keyMCPScope = "mcpScope"
 	keyMCPToken = "mcpToken"
 )
 
@@ -46,6 +48,14 @@ func mcpTier(db *store.Store) mcp.Tier {
 		return t
 	}
 	return mcp.TierOff
+}
+
+func mcpScope(db *store.Store) mcp.Scope {
+	v, _, _ := db.Setting(keyMCPScope)
+	if sc := mcp.Scope(v); sc.Valid() {
+		return sc
+	}
+	return mcp.ScopeAll
 }
 
 // mcpToken returns the token of the HTTP endpoint, made the first time.
@@ -89,6 +99,7 @@ func (a *app) applyMCP(db *store.Store) {
 		return // not started yet: startMCP reads the setting
 	}
 	tier := mcpTier(db)
+	a.mcp.svc.SetScope(mcpScope(db))
 	a.mcp.svc.SetTier(tier)
 	if tier == mcp.TierOff {
 		a.mcp.host.Stop()
@@ -170,7 +181,11 @@ func (b mcpBackend) SaveImageFile(path string) (string, error) {
 }
 
 func (b mcpBackend) Sessions(src sessions.Source) ([]sessions.Session, error) {
-	return b.sessions.List(src)
+	a := b.Atlas
+	if a.tx != nil {
+		a = a.tx.parent // the reader keeps its cache on the app's Atlas
+	}
+	return a.sessions.List(src)
 }
 
 func (b mcpBackend) AIChanges(f store.AIChangeFilter) ([]store.AIChangeEntry, error) {
@@ -183,9 +198,23 @@ func (b mcpBackend) AIChanges(f store.AIChangeFilter) ([]store.AIChangeEntry, er
 
 func (b mcpBackend) Editing(kind string, id int64) bool { return b.isEditing(kind, id) }
 
-// RecordAIChange keeps the change, then tells the windows again: they
-// fetched what changed before the change was kept.
+// Atomic runs fn with the Atlas of one transaction (Atlas.atomic): the
+// changes of a tool call and their records are kept together, or none.
+func (b mcpBackend) Atomic(fn func(mcp.Backend) error) error {
+	return b.atomic(func(tx *Atlas) error { return fn(mcpBackend{tx}) })
+}
+
+// errRecordOutsideTx is returned by RecordAIChange outside Atomic: a record
+// is kept with its change, or not at all.
+var errRecordOutsideTx = errors.New("AI 改动的记录必须和改动在同一个事务里")
+
+// RecordAIChange keeps the change, in the transaction of the change. The
+// windows learn of it with the change, once it commits: a project's mark
+// shows in the lists of projects too.
 func (b mcpBackend) RecordAIChange(d store.AIChangeDraft) error {
+	if b.tx == nil {
+		return errRecordOutsideTx
+	}
 	db, err := b.store()
 	if err != nil {
 		return err
@@ -207,6 +236,9 @@ var _ mcp.Backend = mcpBackend{}
 func editingKey(kind string, id int64) string { return kind + ":" + strconv.FormatInt(id, 10) }
 
 func (a *Atlas) isEditing(kind string, id int64) bool {
+	if a.tx != nil {
+		return a.tx.parent.isEditing(kind, id) // kept in memory, not in the transaction
+	}
 	a.editMu.Lock()
 	defer a.editMu.Unlock()
 	at, ok := a.editing[editingKey(kind, id)]
@@ -354,6 +386,27 @@ func (a *Atlas) SetMCPTier(tier mcp.Tier) (Settings, error) {
 	return a.Settings()
 }
 
+// SetMCPScope sets which projects AI apps may change: all (out of the
+// box), or folder, the project of the folder the AI app works in and the
+// chores of its organization. It holds from their next call on.
+func (a *Atlas) SetMCPScope(scope mcp.Scope) (Settings, error) {
+	db, err := a.store()
+	if err != nil {
+		return Settings{}, err
+	}
+	if !scope.Valid() {
+		return Settings{}, fmt.Errorf("未知的写入范围：%s", scope)
+	}
+	if err := db.SetSetting(keyMCPScope, string(scope)); err != nil {
+		return Settings{}, err
+	}
+	if a.app != nil {
+		a.app.applyMCP(db)
+	}
+	a.settingsChanged()
+	return a.Settings()
+}
+
 // The AI apps MCPSetup writes the setup for.
 const (
 	SetupClaudeCode = "claude-code"
@@ -403,7 +456,9 @@ func (a *Atlas) MCPSetup(client string) (string, error) {
 }
 
 // RegenerateMCPToken makes a new token for the HTTP endpoint: what used
-// the old one must be set up again. The stdio bridge reads it by itself.
+// the old one must be set up again. The stdio bridge reads it by itself:
+// the app refuses the old token, and the bridge, reading mcp.json again,
+// carries on with the new one, its conversation open.
 func (a *Atlas) RegenerateMCPToken() error {
 	db, err := a.store()
 	if err != nil {

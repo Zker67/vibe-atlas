@@ -66,7 +66,48 @@ func projectView(p store.Project, orgs map[int64]store.Org) ProjectView {
 	return v
 }
 
-// ItemView is an item, without its notes.
+// ItemLine is an item in a list: what tells it apart and where it stands,
+// without its notes. get_item gives the rest.
+type ItemLine struct {
+	ID int64 `json:"id"`
+	// Where is 组织 › 项目, in lists across projects.
+	Where    string `json:"where,omitempty"`
+	ParentID int64  `json:"parentId,omitempty"`
+	Depth    int    `json:"depth,omitempty"`
+	Title    string `json:"title"`
+	Type     string `json:"type"`
+	Status   string `json:"status"`
+	Module   string `json:"module,omitempty"`
+	// Prerequisites are the items this one waits for, in list_items.
+	Prerequisites []int64 `json:"prerequisites,omitempty"`
+	HasNote       bool    `json:"hasNote,omitempty"`
+	HasLink       bool    `json:"hasLink,omitempty"`
+	// ScheduledAt is set on a scheduled item, and Due once its time came.
+	ScheduledAt string `json:"scheduledAt,omitempty"`
+	Due         bool   `json:"due,omitempty"`
+	// Ready marks, among the items no prerequisite holds back, those whose
+	// prerequisites were all done: 可以开始.
+	Ready bool `json:"ready,omitempty"`
+	// Mine marks, among the items in progress, those of this conversation.
+	Mine bool `json:"mine,omitempty"`
+}
+
+func itemLine(it store.Item, modules map[int64]string) ItemLine {
+	v := ItemLine{ID: it.ID, ParentID: it.ParentID, Title: it.Title, Type: string(it.Type), Status: string(it.Status),
+		Module: modules[it.ModuleID], HasNote: it.Note != "", HasLink: it.Deeplink != ""}
+	if it.Status == store.StatusScheduled {
+		v.ScheduledAt = timeText(it.ScheduledAt)
+		v.Due = isDue(it)
+	}
+	return v
+}
+
+func isDue(it store.Item) bool {
+	return it.Status == store.StatusScheduled && it.ScheduledAt > 0 && it.ScheduledAt <= time.Now().UnixMilli()
+}
+
+// ItemView is an item, without its notes: in get_item and what the tools
+// that change items return.
 type ItemView struct {
 	ID int64 `json:"id"`
 	// Where is 组织 › 项目, in lists across projects.
@@ -94,6 +135,9 @@ type ItemView struct {
 	// it as expectedUpdatedAt to replace the notes.
 	UpdatedAt int64           `json:"updatedAt"`
 	AIChange  *store.AIChange `json:"aiChange,omitempty"`
+	// Similar are items to do of the project whose title is like this
+	// one's, set on the items create_items made: tell the user.
+	Similar []ItemRef `json:"similar,omitempty"`
 }
 
 func itemView(it store.Item, modules map[int64]string) ItemView {
@@ -102,8 +146,7 @@ func itemView(it store.Item, modules map[int64]string) ItemView {
 		Type: string(it.Type), TypeLabel: typeLabels[it.Type], Status: string(it.Status), StatusLabel: statusLabels[it.Status],
 		ModuleID: it.ModuleID, Module: modules[it.ModuleID], Deeplink: it.Deeplink, HasNote: it.Note != "",
 		StartedAt: timeText(it.StartedAt), DoneAt: timeText(it.DoneAt), ScheduledAt: timeText(it.ScheduledAt),
-		Due:       it.Status == store.StatusScheduled && it.ScheduledAt > 0 && it.ScheduledAt <= time.Now().UnixMilli(),
-		UpdatedAt: it.UpdatedAt, AIChange: it.AIChange,
+		Due: isDue(it), UpdatedAt: it.UpdatedAt, AIChange: it.AIChange,
 	}
 }
 
@@ -116,4 +159,12 @@ type ItemRef struct {
 
 func itemRef(it store.Item) ItemRef {
 	return ItemRef{ID: it.ID, Title: it.Title, Status: string(it.Status)}
+}
+
+// ProjectRef names a project.
+type ProjectRef struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+	// Kind is project, or chores.
+	Kind string `json:"kind"`
 }

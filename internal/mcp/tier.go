@@ -81,3 +81,26 @@ func ToolsOf(t Tier) []string {
 	slices.Sort(out)
 	return out
 }
+
+// Scope is which projects AI apps may change, set in 设置 → AI 接入 below
+// the tier. A guard against an AI app going to the wrong project, not a
+// boundary: a program on this machine that reads the token connects as it
+// likes.
+type Scope string
+
+// The scopes.
+const (
+	ScopeAll    Scope = "all"    // 全部项目: out of the box
+	ScopeFolder Scope = "folder" // 只限当前文件夹的项目
+)
+
+// Valid tells whether s is one of the scopes.
+func (s Scope) Valid() bool { return s == ScopeAll || s == ScopeFolder }
+
+// Label is the scope's name in the app.
+func (s Scope) Label() string {
+	if s == ScopeFolder {
+		return "只限当前文件夹的项目"
+	}
+	return "全部项目"
+}

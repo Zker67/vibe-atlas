@@ -17,8 +17,20 @@ import (
 // maxNote is how much of a note get_item gives, in characters.
 const maxNote = 20000
 
-// pageSize is how many items list_items gives at most at once.
-const pageSize = 200
+// list_items gives pageSize items at once unless asked for up to
+// maxPageSize.
+const (
+	pageSize    = 80
+	maxPageSize = 200
+)
+
+// How many items of each kind get_context and get_project list at most;
+// the totals say how many there are, which list_items gives all of.
+const (
+	maxContextDoing = 50
+	maxContextDue   = 30
+	maxProjectList  = 30
+)
 
 // ---- get_context ----
 
@@ -30,9 +42,16 @@ type contextOut struct {
 	Guide string `json:"guide"`
 	Now   string `json:"now"`
 	// Tier is the user's setting: read, edit or full.
-	Tier      string   `json:"tier"`
-	TierLabel string   `json:"tierLabel"`
-	Tools     []string `json:"tools"`
+	Tier      string `json:"tier"`
+	TierLabel string `json:"tierLabel"`
+	// Scope is which projects this connection may change: all, or folder,
+	// the project of the folder the AI app was started in.
+	Scope      string `json:"scope"`
+	ScopeLabel string `json:"scopeLabel"`
+	// Writable are the projects this connection may change, with the
+	// scope folder.
+	Writable []ProjectRef `json:"writable,omitempty"`
+	Tools    []string     `json:"tools"`
 	// CurrentOrg is the organization open in the main window.
 	CurrentOrg OrgView   `json:"currentOrg"`
 	Orgs       []OrgView `json:"orgs"`
@@ -40,22 +59,36 @@ type contextOut struct {
 	MatchedProject *ProjectView `json:"matchedProject,omitempty"`
 	// OpenProject is the project open in the main window.
 	OpenProject *ProjectView `json:"openProject,omitempty"`
-	// Doing are all the items in progress, in every organization.
-	Doing []ItemView `json:"doing"`
+	// Doing are the items in progress, in every organization: those of this
+	// conversation (mine) first.
+	Doing      []ItemLine `json:"doing"`
+	DoingTotal int        `json:"doingTotal"`
 	// Due are the scheduled items whose time came.
-	Due []ItemView `json:"due"`
+	Due      []ItemLine `json:"due"`
+	DueTotal int        `json:"dueTotal"`
 }
 
-const contextGuide = "这是 Vibe Atlas 的当前情况。第一次使用时请调用 get_guide 读完整说明。" +
-	"规矩：进度由用户掌控，没有用户明确要求时不要改状态；新想法记成新的改进点；备注默认追加；改完后告诉用户你改了什么。"
+const contextGuide = "这是 Vibe Atlas 的当前情况。日常使用记住这几条规矩就够：进度由用户掌控，没有用户明确要求时不要改状态；" +
+	"新想法记成新的改进点，记之前先 search 看有没有；备注默认追加；改完后告诉用户你改了什么。" +
+	"被问到设计理念，或者要拆分、设前置、移动、不确定规则时，再用 get_guide 读对应的主题。"
 
 func getContext(_ context.Context, c *call, in contextIn) (contextOut, error) {
-	w, err := load(c.s.b)
+	w, err := load(c.b)
 	if err != nil {
 		return contextOut{}, err
 	}
+	scope := c.scope
 	out := contextOut{Guide: contextGuide, Now: time.Now().Format(time.RFC3339),
-		Tier: string(c.tier), TierLabel: c.tier.Label(), Tools: ToolsOf(c.tier), Doing: []ItemView{}, Due: []ItemView{}}
+		Tier: string(c.tier), TierLabel: c.tier.Label(), Scope: string(scope), ScopeLabel: scope.Label(),
+		Tools: ToolsOf(c.tier), Doing: []ItemLine{}, Due: []ItemLine{}}
+	if scope == ScopeFolder {
+		out.Writable = []ProjectRef{}
+		for _, p := range w.projects {
+			if c.mayWrite(w, p.ID) == nil {
+				out.Writable = append(out.Writable, ProjectRef{ID: p.ID, Name: p.Name, Kind: string(p.Kind)})
+			}
+		}
+	}
 	counts := map[int64]int{}
 	for _, p := range w.projects {
 		if p.Kind != store.KindChores {
@@ -74,27 +107,77 @@ func getContext(_ context.Context, c *call, in contextIn) (contextOut, error) {
 			out.MatchedProject = &v
 		}
 	}
-	if p, ok := w.byID[c.s.b.CurrentProjectID()]; ok {
+	if p, ok := w.byID[c.b.CurrentProjectID()]; ok {
 		v := w.project(p)
 		out.OpenProject = &v
 	}
-	all, err := c.s.b.AllItems()
+	all, err := c.b.AllItems()
 	if err != nil {
 		return out, err
 	}
+	mine, err := c.mine()
+	if err != nil {
+		return out, err
+	}
+	var doing, others []ItemLine
 	for _, it := range all {
-		if it.Status == store.StatusDoing {
-			out.Doing = append(out.Doing, w.item(it, true))
+		if it.Status != store.StatusDoing {
+			continue
+		}
+		v := w.line(it, true)
+		if v.Mine = mine.has(it); v.Mine {
+			doing = append(doing, v)
+		} else {
+			others = append(others, v)
 		}
 	}
-	due, err := c.s.b.DueItems()
+	doing = append(doing, others...)
+	out.DoingTotal = len(doing)
+	out.Doing = append(out.Doing, doing[:min(len(doing), maxContextDoing)]...)
+	due, err := c.b.DueItems()
 	if err != nil {
 		return out, err
 	}
-	for _, d := range due {
-		out.Due = append(out.Due, w.item(d.Item, true))
+	out.DueTotal = len(due)
+	for _, d := range due[:min(len(due), maxContextDue)] {
+		out.Due = append(out.Due, w.line(d.Item, true))
 	}
 	return out, nil
+}
+
+// conversation is what tells the items of the AI app's conversation:
+// the link to it, and the items it changed (not undone).
+type conversation struct {
+	link    string
+	changed map[int64]bool
+}
+
+func (m conversation) has(it store.Item) bool {
+	return m.link != "" && it.Deeplink == m.link || m.changed[it.ID]
+}
+
+// mine finds what this conversation did: by the conversation the bridge
+// was told of, which outlives the bridge as the conversation goes on, else
+// by the bridge or connection.
+func (c *call) mine() (conversation, error) {
+	m := conversation{link: c.agentSession, changed: map[int64]bool{}}
+	f := store.AIChangeFilter{AgentSession: c.agentSession, Limit: 2000}
+	if f.AgentSession == "" {
+		if c.session == "" {
+			return m, nil
+		}
+		f.Session = c.session
+	}
+	list, err := c.b.AIChanges(f)
+	if err != nil {
+		return m, err
+	}
+	for _, e := range list {
+		if e.Target == "item" && e.UndoneAt == 0 {
+			m.changed[e.TargetID] = true
+		}
+	}
+	return m, nil
 }
 
 // ---- list_projects ----
@@ -110,7 +193,7 @@ type listProjectsOut struct {
 }
 
 func listProjects(_ context.Context, c *call, in listProjectsIn) (listProjectsOut, error) {
-	w, err := load(c.s.b)
+	w, err := load(c.b)
 	if err != nil {
 		return listProjectsOut{}, err
 	}
@@ -174,16 +257,25 @@ type projectOut struct {
 	Stages      []stageView  `json:"stages,omitempty"`
 	Modules     []moduleView `json:"modules"`
 	Types       []typeCount  `json:"types"`
-	Doing       []ItemView   `json:"doing"`
-	// Ready are the items to do whose prerequisites are all done.
-	Ready     []ItemView `json:"ready"`
-	Scheduled []ItemView `json:"scheduled"`
+	Doing       []ItemLine   `json:"doing"`
+	DoingTotal  int          `json:"doingTotal"`
+	// Ready are 可以开始, as the app shows them: the items to do that waited
+	// for prerequisites, all done now.
+	Ready      []ItemLine `json:"ready"`
+	ReadyTotal int        `json:"readyTotal"`
+	// Unblocked are all the items to do no prerequisite holds back, in the
+	// order of the queue: what can be done now. Ready are among them,
+	// marked ready.
+	Unblocked      []ItemLine `json:"unblocked"`
+	UnblockedTotal int        `json:"unblockedTotal"`
+	Scheduled      []ItemLine `json:"scheduled"`
+	ScheduledTotal int        `json:"scheduledTotal"`
 	// RecentDone are the ten items done last.
-	RecentDone []ItemView `json:"recentDone"`
+	RecentDone []ItemLine `json:"recentDone"`
 }
 
 func getProject(_ context.Context, c *call, in projectIn) (projectOut, error) {
-	w, err := load(c.s.b)
+	w, err := load(c.b)
 	if err != nil {
 		return projectOut{}, err
 	}
@@ -191,15 +283,19 @@ func getProject(_ context.Context, c *call, in projectIn) (projectOut, error) {
 	if err != nil {
 		return projectOut{}, err
 	}
-	ov, err := c.s.b.Overview(p.ID)
+	ov, err := c.b.Overview(p.ID)
 	if err != nil {
 		return projectOut{}, err
 	}
-	mods, err := c.s.b.Modules(p.ID)
+	mods, err := c.b.Modules(p.ID)
 	if err != nil {
 		return projectOut{}, err
 	}
-	out := projectOut{Project: w.project(p), Description: c.s.b.LocalPaths(p.Description), Modules: []moduleView{}}
+	free, err := unblockedIn(c.b, p.ID)
+	if err != nil {
+		return projectOut{}, err
+	}
+	out := projectOut{Project: w.project(p), Description: c.b.LocalPaths(p.Description), Modules: []moduleView{}}
 	for _, m := range mods {
 		out.Modules = append(out.Modules, moduleView{ID: m.ID, Name: m.Name, Counts: m.Counts})
 	}
@@ -211,17 +307,63 @@ func getProject(_ context.Context, c *call, in projectIn) (projectOut, error) {
 	for _, t := range ov.Types {
 		out.Types = append(out.Types, typeCount{Type: string(t.Type), Label: typeLabels[t.Type], Counts: t.Counts})
 	}
-	views := func(items []store.Item, limit int) []ItemView {
-		out := []ItemView{}
-		for i, it := range items {
-			if limit > 0 && i == limit {
-				break
-			}
-			out = append(out, w.item(it, false))
+	lines := func(items []store.Item, limit int) ([]ItemLine, int) {
+		out := []ItemLine{}
+		for _, it := range items[:min(len(items), limit)] {
+			out = append(out, w.line(it, false))
 		}
-		return out
+		return out, len(items)
 	}
-	out.Doing, out.Ready, out.Scheduled, out.RecentDone = views(ov.Doing, 0), views(ov.Ready, 0), views(ov.Scheduled, 0), views(ov.Done, 10)
+	out.Doing, out.DoingTotal = lines(ov.Doing, maxProjectList)
+	out.Ready, out.ReadyTotal = lines(ov.Ready, maxProjectList)
+	out.Scheduled, out.ScheduledTotal = lines(ov.Scheduled, maxProjectList)
+	out.RecentDone, _ = lines(ov.Done, 10)
+	out.Unblocked, out.UnblockedTotal = []ItemLine{}, len(free)
+	for _, x := range free[:min(len(free), maxProjectList)] {
+		v := w.line(x.item, false)
+		v.Depth, v.Ready = x.depth, x.ready
+		out.Unblocked = append(out.Unblocked, v)
+	}
+	return out, nil
+}
+
+// free is an item to do that no prerequisite holds back: where it sits,
+// and whether it waited for prerequisites, all done now (可以开始).
+type free struct {
+	item  store.Item
+	depth int
+	ready bool
+}
+
+// unblockedIn lists the items to do of a project that wait for no item not
+// done yet, in the order of the queue. get_project and start_next both
+// list them, from here.
+func unblockedIn(b Backend, projectID int64) ([]free, error) {
+	items, err := b.Items(projectID)
+	if err != nil {
+		return nil, err
+	}
+	deps, err := b.Deps(projectID)
+	if err != nil {
+		return nil, err
+	}
+	status := map[int64]store.ItemStatus{}
+	for _, it := range items {
+		status[it.ID] = it.Status
+	}
+	waits, waiting := map[int64]bool{}, map[int64]bool{}
+	for _, d := range deps {
+		waits[d.ToID] = true
+		if status[d.FromID] != store.StatusDone {
+			waiting[d.ToID] = true
+		}
+	}
+	var out []free
+	for _, x := range treeOrder(items) {
+		if x.item.Status == store.StatusTodo && !waiting[x.item.ID] {
+			out = append(out, free{item: x.item, depth: x.depth, ready: waits[x.item.ID]})
+		}
+	}
 	return out, nil
 }
 
@@ -234,19 +376,27 @@ type listItemsIn struct {
 	Type    []string `json:"type,omitempty" jsonschema:"只列这些类型：improve 改进 / bug / feature 新需求。"`
 	Module  string   `json:"module,omitempty" jsonschema:"只列这个模块的：模块 id 或名称；「未分类」表示没有模块的。"`
 	Cursor  string   `json:"cursor,omitempty" jsonschema:"上一页返回的 nextCursor，用来翻页。"`
+	Limit   int      `json:"limit,omitempty" jsonschema:"一页最多几条，1～200，默认 80。"`
 }
 
 type listItemsOut struct {
 	Project ProjectView `json:"project"`
 	// Items are in the order of the app's queue: each item followed by the
 	// items under it (depth tells how deep).
-	Items      []ItemView `json:"items"`
+	Items      []ItemLine `json:"items"`
 	Total      int        `json:"total"`
 	NextCursor string     `json:"nextCursor,omitempty"`
 }
 
 func listItems(_ context.Context, c *call, in listItemsIn) (listItemsOut, error) {
-	w, err := load(c.s.b)
+	limit := in.Limit
+	if limit == 0 {
+		limit = pageSize
+	}
+	if limit < 1 || limit > maxPageSize {
+		return listItemsOut{}, fmt.Errorf("limit 要在 1～%d 之间", maxPageSize)
+	}
+	w, err := load(c.b)
 	if err != nil {
 		return listItemsOut{}, err
 	}
@@ -272,11 +422,11 @@ func listItems(_ context.Context, c *call, in listItemsIn) (listItemsOut, error)
 			return listItemsOut{}, err
 		}
 	}
-	items, err := c.s.b.Items(p.ID)
+	items, err := c.b.Items(p.ID)
 	if err != nil {
 		return listItemsOut{}, err
 	}
-	deps, err := c.s.b.Deps(p.ID)
+	deps, err := c.b.Deps(p.ID)
 	if err != nil {
 		return listItemsOut{}, err
 	}
@@ -284,14 +434,14 @@ func listItems(_ context.Context, c *call, in listItemsIn) (listItemsOut, error)
 	for _, d := range deps {
 		waits[d.ToID] = append(waits[d.ToID], d.FromID)
 	}
-	var all []ItemView
+	var all []ItemLine
 	for _, x := range treeOrder(items) {
 		if len(in.Status) > 0 && !slices.Contains(in.Status, string(x.item.Status)) ||
 			len(in.Type) > 0 && !slices.Contains(in.Type, string(x.item.Type)) ||
 			module >= 0 && x.item.ModuleID != module {
 			continue
 		}
-		v := w.item(x.item, false)
+		v := w.line(x.item, false)
 		v.Depth = x.depth
 		v.Prerequisites = waits[x.item.ID]
 		all = append(all, v)
@@ -302,8 +452,8 @@ func listItems(_ context.Context, c *call, in listItemsIn) (listItemsOut, error)
 			return listItemsOut{}, fmt.Errorf("cursor 不对，请用上一页返回的 nextCursor")
 		}
 	}
-	end := min(start+pageSize, len(all))
-	out := listItemsOut{Project: w.project(p), Items: append([]ItemView{}, all[start:end]...), Total: len(all)}
+	end := min(start+limit, len(all))
+	out := listItemsOut{Project: w.project(p), Items: append([]ItemLine{}, all[start:end]...), Total: len(all)}
 	if end < len(all) {
 		out.NextCursor = strconv.Itoa(end)
 	}
@@ -396,19 +546,19 @@ type itemOut struct {
 }
 
 func getItem(_ context.Context, c *call, in itemIn) (itemOut, error) {
-	it, err := c.s.b.Item(in.ID)
+	it, err := c.b.Item(in.ID)
 	if err != nil {
 		return itemOut{}, err
 	}
-	w, err := load(c.s.b)
+	w, err := load(c.b)
 	if err != nil {
 		return itemOut{}, err
 	}
-	items, err := c.s.b.Items(it.ProjectID)
+	items, err := c.b.Items(it.ProjectID)
 	if err != nil {
 		return itemOut{}, err
 	}
-	deps, err := c.s.b.Deps(it.ProjectID)
+	deps, err := c.b.Deps(it.ProjectID)
 	if err != nil {
 		return itemOut{}, err
 	}
@@ -420,7 +570,7 @@ func getItem(_ context.Context, c *call, in itemIn) (itemOut, error) {
 	if m := out.Item.Module; m != "" {
 		out.Where += " › " + m
 	}
-	note := c.s.b.LocalPaths(it.Note)
+	note := c.b.LocalPaths(it.Note)
 	out.NoteLength = utf8.RuneCountInString(note)
 	if out.NoteLength > maxNote {
 		note = string([]rune(note)[:maxNote])
@@ -456,7 +606,7 @@ type searchIn struct {
 }
 
 type searchHit struct {
-	Item ItemView `json:"item"`
+	Item ItemLine `json:"item"`
 	// Snippet is where the words were found in the notes, when they were.
 	Snippet string `json:"snippet,omitempty"`
 }
@@ -474,7 +624,7 @@ func search(_ context.Context, c *call, in searchIn) (searchOut, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 30
 	}
-	w, err := load(c.s.b)
+	w, err := load(c.b)
 	if err != nil {
 		return searchOut{}, err
 	}
@@ -486,7 +636,7 @@ func search(_ context.Context, c *call, in searchIn) (searchOut, error) {
 		}
 		org = o.ID
 	}
-	all, err := c.s.b.AllItems()
+	all, err := c.b.AllItems()
 	if err != nil {
 		return searchOut{}, err
 	}
@@ -505,11 +655,11 @@ func search(_ context.Context, c *call, in searchIn) (searchOut, error) {
 			}
 		}
 		if match && inOrg(it) && len(out.Hits) < limit {
-			out.Hits = append(out.Hits, searchHit{Item: w.item(it, true)})
+			out.Hits = append(out.Hits, searchHit{Item: w.line(it, true)})
 			seen[it.ID] = true
 		}
 	}
-	notes, err := c.s.b.SearchNotes(in.Query)
+	notes, err := c.b.SearchNotes(in.Query)
 	if err != nil {
 		return out, err
 	}
@@ -518,7 +668,7 @@ func search(_ context.Context, c *call, in searchIn) (searchOut, error) {
 		if !ok || seen[it.ID] || !inOrg(it) || len(out.Hits) >= limit {
 			continue
 		}
-		out.Hits = append(out.Hits, searchHit{Item: w.item(it, true), Snippet: h.Snippet})
+		out.Hits = append(out.Hits, searchHit{Item: w.line(it, true), Snippet: h.Snippet})
 	}
 	return out, nil
 }
@@ -526,7 +676,7 @@ func search(_ context.Context, c *call, in searchIn) (searchOut, error) {
 // ---- get_guide ----
 
 type guideIn struct {
-	Topic string `json:"topic,omitempty" jsonschema:"主题：philosophy 设计初衷和理念 / concepts 概念 / rules 规则 / workflow 推荐用法 / tools 工具怎么用。不填就返回全部。"`
+	Topic string `json:"topic,omitempty" jsonschema:"主题：philosophy 设计初衷和理念 / concepts 概念 / rules 规则 / workflow 推荐用法 / tools 工具怎么用 / all 全部。不填就返回目录：每个主题讲什么、什么时候读。"`
 }
 
 type guideOut struct {
@@ -534,6 +684,9 @@ type guideOut struct {
 }
 
 func getGuide(_ context.Context, _ *call, in guideIn) (guideOut, error) {
+	if in.Topic == "" {
+		return guideOut{Text: GuideIndex()}, nil
+	}
 	text, err := Guide(in.Topic)
 	return guideOut{Text: text}, err
 }

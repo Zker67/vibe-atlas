@@ -48,7 +48,7 @@ func (s *Store) SearchNotes(query string) ([]NoteHit, error) {
 		args[i] = words[i]
 	}
 	args[len(words)] = noteHitsMax
-	rows, err := s.db.Query(`SELECT id, note FROM items WHERE note != '' AND `+strings.Join(where, " AND ")+
+	rows, err := s.conn().Query(`SELECT id, note FROM items WHERE note != '' AND `+strings.Join(where, " AND ")+
 		` ORDER BY updated_at DESC, id DESC LIMIT ?`, args...)
 	if err != nil {
 		return nil, err

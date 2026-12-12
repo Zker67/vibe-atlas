@@ -47,11 +47,11 @@ func TestOpenUpgradesVersion12(t *testing.T) {
 
 	s := must(Open(path))
 	defer s.Close()
-	if v := must(s.Version()); v != 13 {
-		t.Fatalf("version = %d, want 13", v)
+	if v := must(s.Version()); v != schemaVersion {
+		t.Fatalf("version = %d, want %d", v, schemaVersion)
 	}
 	after := tableShape(t, s.db)
-	if got := after["ai_changes"]; got != "id,at,source,client,action,target,target_id,project_id,before,after,session,prev_at,undone_at rows 0" {
+	if got := after["ai_changes"]; got != "id,at,source,client,action,target,target_id,project_id,before,after,session,prev_at,undone_at,agent_session rows 0" {
 		t.Fatalf("ai_changes = %q", got)
 	}
 	for _, name := range []string{"ai_changes_by_at", "ai_changes_by_target", "ai_changes_by_session"} {

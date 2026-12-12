@@ -33,7 +33,7 @@ func scanModule(row scanner) (Module, error) {
 
 // Modules returns the modules of a project in the user's order.
 func (s *Store) Modules(projectID int64) ([]Module, error) {
-	rows, err := s.db.Query(`SELECT `+moduleColumns+`
+	rows, err := s.conn().Query(`SELECT `+moduleColumns+`
 		FROM modules m LEFT JOIN items i ON i.module_id = m.id
 		WHERE m.project_id = ? GROUP BY m.id ORDER BY m.sort_order, m.id`, projectID)
 	if err != nil {

@@ -19,7 +19,7 @@ const maxCanvas = 1e7
 // Canvas returns where the items of a project sit on its flow chart; items
 // it leaves out have no place yet.
 func (s *Store) Canvas(projectID int64) ([]CanvasSpot, error) {
-	rows, err := s.db.Query(`SELECT c.item_id, c.x, c.y FROM item_canvas c JOIN items i ON i.id = c.item_id
+	rows, err := s.conn().Query(`SELECT c.item_id, c.x, c.y FROM item_canvas c JOIN items i ON i.id = c.item_id
 		WHERE i.project_id = ? ORDER BY c.item_id`, projectID)
 	if err != nil {
 		return nil, err
