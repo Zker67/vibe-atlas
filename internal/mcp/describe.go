@@ -51,8 +51,14 @@ func Describe(e store.AIChangeEntry) string {
 		case store.StatusDoing:
 			return "开始" + t
 		case store.StatusScheduled:
-			at := store.Num(e.After, "scheduledAt")
-			return "把" + t + "定时到 " + time.UnixMilli(at).Format("2006-01-02 15:04")
+			at := time.UnixMilli(store.Num(e.After, "scheduledAt")).Format("2006-01-02 15:04")
+			if e.After["round"] == true {
+				return "完成" + t + "的这一轮，下次 " + at
+			}
+			if label := store.RepeatLabel(store.Text(e.After, "repeat")); label != "" {
+				return "把" + t + "设为循环（" + label + "），下次 " + at
+			}
+			return "把" + t + "定时到 " + at
 		default:
 			return "把" + t + "改回待办"
 		}

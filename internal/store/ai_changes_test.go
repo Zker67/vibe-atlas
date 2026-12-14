@@ -59,6 +59,13 @@ func TestOpenUpgradesVersion12(t *testing.T) {
 			t.Fatalf("%s = %q", name, after[name])
 		}
 	}
+	// Migration 14 adds the repeat of recurring items (TestMigration14AddsRepeat).
+	for _, name := range []string{"items", "trash"} {
+		if !strings.HasPrefix(after[name], before[name][:strings.LastIndex(before[name], " rows")]+",") {
+			t.Fatalf("%s: before %q, after %q", name, before[name], after[name])
+		}
+		delete(before, name)
+	}
 	for name, v := range before {
 		if name == "settings" { // Open marks settings once
 			continue

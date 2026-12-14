@@ -32,6 +32,8 @@ export interface OrgRequest {
 export interface ScheduleRequest {
   ids: number[];
   currentAt?: number;
+  /** The rule of the one recurring item, kept unless the user turns 循环 off. */
+  currentRepeat?: string;
   title?: string;
 }
 

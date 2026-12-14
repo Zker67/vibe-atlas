@@ -26,6 +26,8 @@ import {
 import { errorMessage, run, runOk } from "@/lib/api";
 import { brokenByMove } from "@/lib/deps";
 import { stageInfo } from "@/lib/labels";
+import { nextRepeat, parseRepeat } from "@/lib/repeat";
+import { formatScheduled } from "@/lib/time";
 import { isChores, orderProjects, PROJECT_SORTS } from "@/lib/project-sort";
 import {
   ancestors,
@@ -912,7 +914,30 @@ export async function setItemDeeplink(id: number, link: string): Promise<Item> {
 
 /** Gives the one item a status, as Go stamps it. */
 async function applyStatus(id: number, status: ItemStatus) {
-  await editItem(Atlas.setItemStatus(id, status));
+  roundDone(status, await editItem(Atlas.setItemStatus(id, status)));
+}
+
+/**
+ * Tells, once Go marked a recurring item done, that it finished its round
+ * and when the next is; the toast offers to take the round back.
+ */
+function roundDone(status: ItemStatus, item: Item | undefined) {
+  if (status !== "done" || !item?.repeat || item.status !== "scheduled") return;
+  toast(`「${clip(item.title)}」完成这一轮，下次 ${formatScheduled(item.scheduledAt)}`, {
+    id: `round-${item.id}`,
+    action: { label: "撤销", onClick: () => void undoRound(item.id) },
+  });
+}
+
+/** The rounds a recurring item finished: how many, and the last ones. */
+export const itemRounds = (id: number) => run(Atlas.itemRounds(id));
+
+/** Takes back the last round a recurring item finished: back to that round's time, doing again if it had started. */
+export async function undoRound(id: number) {
+  toast.dismiss(`round-${id}`);
+  const item = await editItem(Atlas.undoRound(id));
+  if (item) void refresh();
+  return item;
 }
 
 /**
@@ -924,9 +949,12 @@ export async function setItemStatus(id: number, status: ItemStatus) {
   await applySteps([{ kind: "status", id, status }]);
 }
 
-/** Sets an item's status to scheduled for at (Unix ms). */
-export async function scheduleItem(id: number, at: number) {
-  const item = await editItem(Atlas.scheduleItem(id, at));
+/**
+ * Sets an item's status to scheduled for at (Unix ms), recurring by the
+ * rule repeat as Go keeps it (see lib/repeat), or once with "".
+ */
+export async function scheduleItem(id: number, at: number, repeat = "") {
+  const item = await editItem(Atlas.scheduleItemRepeat(id, at, repeat));
   if (item) {
     dismissDueAlert(id);
     setSectionOpen("scheduled", true);
@@ -935,9 +963,9 @@ export async function scheduleItem(id: number, at: number) {
   return item;
 }
 
-/** Schedules multiple items for at (Unix ms). */
-export async function scheduleItems(ids: number[], at: number) {
-  const items = await run(Atlas.scheduleItems(ids, at));
+/** Schedules multiple items for at (Unix ms), as scheduleItem does. */
+export async function scheduleItems(ids: number[], at: number, repeat = "") {
+  const items = await run(Atlas.scheduleItemsRepeat(ids, at, repeat));
   if (items) {
     mergeAll(items);
     for (const id of ids) dismissDueAlert(id);
@@ -1074,7 +1102,8 @@ async function send({ moves, change }: Plan): Promise<boolean> {
   const { plan } = change;
   const byGo = (v: number, to: ItemStatus) => change.carried.get(v) === to;
   if (plan.has(change.id) || [...plan].some(([v, to]) => byGo(v, to))) {
-    await editItem(change.reopen ? Atlas.reopenItem(change.id) : Atlas.setItemStatus(change.id, change.status));
+    const item = await editItem(change.reopen ? Atlas.reopenItem(change.id) : Atlas.setItemStatus(change.id, change.status));
+    if (!change.reopen) roundDone(change.status, item);
   }
   for (const [v, to] of plan) if (v !== change.id && !byGo(v, to)) await applyStatus(v, to);
   return true;
@@ -1129,9 +1158,10 @@ export function toggleItemDone(item: Item) {
   else void setItemStatus(item.id, "done");
 }
 
-/** Starts an item, or puts a doing one back to do. */
+/** Starts an item, or puts a doing one back to do; a recurring one goes back to its round's time, still recurring. */
 export function toggleItemDoing(item: Item) {
-  void setItemStatus(item.id, item.status === "doing" ? "todo" : "doing");
+  if (item.status !== "doing") void setItemStatus(item.id, "doing");
+  else void setItemStatus(item.id, item.repeat && item.scheduledAt ? "scheduled" : "todo");
 }
 
 /**
@@ -1142,19 +1172,29 @@ export function moveItem(id: number, anchorId: number, place: Place) {
   void dropItem(id, { anchorId, place }, null);
 }
 
-/** An item as it is once its status became status, as SetItemStatus stamps it. */
+/**
+ * An item as it is once its status became status, as SetItemStatus stamps
+ * it. A recurring item done finishes its round: it comes back scheduled for
+ * the next; doing, it keeps the time of its round; back to do, it stops
+ * recurring.
+ */
 function withStatus(item: Item, status: ItemStatus): Item {
   if (item.status === status) return item;
   const now = Date.now();
+  const rule = parseRepeat(item.repeat);
   switch (status) {
     case "doing":
-      return { ...item, status, startedAt: now, doneAt: 0, scheduledAt: 0, remindedAt: 0 };
+      return { ...item, status, startedAt: now, doneAt: 0, scheduledAt: rule ? item.scheduledAt : 0, remindedAt: 0 };
     case "done":
+      if (rule) {
+        const next = nextRepeat(rule, Math.max(now, item.scheduledAt));
+        return { ...item, status: "scheduled", startedAt: 0, doneAt: 0, scheduledAt: next, remindedAt: 0 };
+      }
       return { ...item, status, doneAt: now, scheduledAt: 0, remindedAt: 0 };
     case "todo":
-      return { ...item, status, startedAt: 0, doneAt: 0, scheduledAt: 0, remindedAt: 0 };
+      return { ...item, status, startedAt: 0, doneAt: 0, scheduledAt: 0, remindedAt: 0, repeat: "" };
     case "scheduled":
-      return { ...item, status, doneAt: 0, remindedAt: 0 };
+      return { ...item, status, doneAt: 0, remindedAt: 0, startedAt: rule ? 0 : item.startedAt };
   }
 }
 
@@ -1189,7 +1229,8 @@ function statusChange(items: Item[], id: number, status: ItemStatus, drop: boole
     const it = forest.byId.get(v)!.item;
     let to: ItemStatus | null = null;
     if (v === id) to = status;
-    else if (status === "done" && it.status !== "done") to = "done";
+    // A recurring item done finishes its round alone; done above it, it is not carried.
+    else if (status === "done" && it.status !== "done" && !root.repeat && !it.repeat) to = "done";
     else if (leaving && it.status === "done" && it.doneWith === id) to = reopenStatus(it);
     if (v !== id && to) change.carried.set(v, to);
     if (drop && status === "todo" && ((to ?? it.status) === "doing" || (to ?? it.status) === "scheduled")) to = "todo";

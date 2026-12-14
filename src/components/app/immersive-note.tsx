@@ -158,7 +158,7 @@ function ImmersiveBody({ item }: { item: Item }) {
         <StatusPicker
           value={item.status}
           onPick={(status) => {
-            if (status === "scheduled") askSchedule({ ids: [item.id], currentAt: item.scheduledAt });
+            if (status === "scheduled") askSchedule({ ids: [item.id], currentAt: item.scheduledAt, currentRepeat: item.repeat });
             else void setItemStatus(item.id, status);
           }}
         />

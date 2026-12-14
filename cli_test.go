@@ -354,3 +354,30 @@ func TestCLIContextQuickGuide(t *testing.T) {
 		t.Fatal(out)
 	}
 }
+
+func TestCLIRecurringItems(t *testing.T) {
+	e := newCLI(t)
+	added := e.run(0, "", "item", "add", "看周报", "--status", "scheduled", "--scheduled-at", "2099-01-05 09:00", "--repeat", "weekly:1,4")
+	item := added["items"].([]any)[0].(map[string]any)
+	if item["repeat"] != "weekly:1,4@09:00" || item["repeatLabel"] != "每周一、周四 09:00" {
+		t.Fatal(item)
+	}
+	ref := strconv.FormatInt(int64(item["id"].(float64)), 10)
+	// 2099-01-05 is a Monday: done, the round of Thursday comes next.
+	done := e.run(0, "", "item", "status", ref, "done")
+	if rounds, _ := done["rounds"].([]any); len(rounds) != 1 || !strings.Contains(rounds[0].(string), "下次 2099-01-08 09:00") {
+		t.Fatal(done)
+	}
+	got := e.run(0, "", "item", "show", ref)
+	if got["rounds"].(map[string]any)["total"] != float64(1) {
+		t.Fatal(got)
+	}
+	e.run(0, "", "item", "status", ref, "scheduled", "--scheduled-at", "2099-01-05 09:00", "--repeat", "off")
+	if it := e.run(0, "", "item", "show", ref)["item"].(map[string]any); it["repeat"] != nil {
+		t.Fatal(it)
+	}
+	out := e.run(1, "", "item", "status", ref, "scheduled", "--scheduled-at", "2099-01-05 09:00", "--repeat", "yearly")
+	if p, _ := out["error"].(map[string]any); !strings.Contains(p["message"].(string), "循环的写法不对") {
+		t.Fatal(out)
+	}
+}

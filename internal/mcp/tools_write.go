@@ -177,6 +177,7 @@ type newItemIn struct {
 	ParentInBatch  int      `json:"parentInBatch,omitempty" jsonschema:"放在本次一起新建的第几条下面（从 1 数，必须在它前面）。优先于 parent。"`
 	Status         string   `json:"status,omitempty" jsonschema:"初始状态，默认 todo 待办。doing / done / scheduled 需要「完全」权限，而且只在用户要求时使用；scheduled 要带 scheduledAt。"`
 	ScheduledAt    string   `json:"scheduledAt,omitempty" jsonschema:"定时提醒的时间（ISO 8601 或毫秒），状态为 scheduled 时必填。"`
+	Repeat         string   `json:"repeat,omitempty" jsonschema:"让定时的改进点循环，只在用户要求时用：daily 每天、weekdays 工作日、weekly:1,4 每周一和周四（1–7 是周一到周日）、monthly:15 每月 15 号，可以加 @09:00 指定时间，省略的部分取自 scheduledAt。要和 status scheduled 一起用。"`
 	AllowDuplicate bool     `json:"allowDuplicate,omitempty" jsonschema:"同一个上级下已经有标题相同的未完成改进点时，默认整批拒绝（返回 duplicate）。确认是另一件事时才设为 true。"`
 }
 
@@ -203,7 +204,7 @@ func createItems(_ context.Context, c *call, in createItemsIn) (itemsOut, error)
 	news := slices.Clone(in.Items)
 	for i := range news {
 		x := &news[i]
-		if (x.Status != "" && x.Status != string(store.StatusTodo) || x.ScheduledAt != "") && !c.tier.Allows(TierFull) {
+		if (x.Status != "" && x.Status != string(store.StatusTodo) || x.ScheduledAt != "" || x.Repeat != "") && !c.tier.Allows(TierFull) {
 			return itemsOut{}, denied(c.tier, TierFull)
 		}
 		if x.LinkSession {
@@ -238,7 +239,7 @@ func createItems(_ context.Context, c *call, in createItemsIn) (itemsOut, error)
 		batch := make([]store.BatchItem, len(news))
 		for i, x := range news {
 			b := store.BatchItem{NewItem: store.NewItem{ProjectID: p.ID, ParentID: x.Parent, Type: store.ItemType(x.Type),
-				Title: x.Title, Note: x.Note, Deeplink: x.Deeplink, Status: store.ItemStatus(x.Status)},
+				Title: x.Title, Note: x.Note, Deeplink: x.Deeplink, Status: store.ItemStatus(x.Status), Repeat: x.Repeat},
 				Parent: x.ParentInBatch, CreateModule: x.CreateModule}
 			if x.ScheduledAt != "" {
 				if b.ScheduledAt, err = parseTime(x.ScheduledAt); err != nil {
@@ -524,6 +525,7 @@ type setStatusIn struct {
 	IDs         []int64 `json:"ids" jsonschema:"改进点的 id，一次最多 50 条。"`
 	Status      string  `json:"status" jsonschema:"todo 待办 / doing 进行中 / done 完成 / scheduled 定时（必须带 scheduledAt）/ reopen 重新打开（回到完成前的状态）。只在用户要求时改状态。"`
 	ScheduledAt string  `json:"scheduledAt,omitempty" jsonschema:"定时提醒的时间（ISO 8601 或毫秒），status 为 scheduled 时必填。到点只提醒，不会自动开始。"`
+	Repeat      string  `json:"repeat,omitempty" jsonschema:"和 scheduled 一起用，只在用户要求时设：daily 每天、weekdays 工作日、weekly:1,4 每周一和周四（1–7 是周一到周日）、monthly:15 每月 15 号，可以加 @09:00 指定时间，省略的部分取自 scheduledAt；off 取消循环。不填时保留原来的循环。"`
 }
 
 type failure struct {
@@ -534,6 +536,9 @@ type failure struct {
 type setStatusOut struct {
 	Items  []ItemView `json:"items"`
 	Failed []failure  `json:"failed,omitempty"`
+	// Rounds tell, of the recurring items marked done, that they finished
+	// their round and when the next is.
+	Rounds []string `json:"rounds,omitempty"`
 }
 
 func setItemStatus(_ context.Context, c *call, in setStatusIn) (setStatusOut, error) {
@@ -542,6 +547,9 @@ func setItemStatus(_ context.Context, c *call, in setStatusIn) (setStatusOut, er
 		return setStatusOut{}, err
 	}
 	var at int64
+	if in.Repeat != "" && in.Status != "scheduled" {
+		return setStatusOut{}, fmt.Errorf("repeat 只能和 status scheduled 一起用")
+	}
 	switch in.Status {
 	case "todo", "doing", "done", statusReopen:
 	case "scheduled":
@@ -558,7 +566,10 @@ func setItemStatus(_ context.Context, c *call, in setStatusIn) (setStatusOut, er
 	// Each item in a transaction of its own: one that fails leaves the
 	// others changed, each with its record.
 	for _, id := range ids {
-		var view ItemView
+		var (
+			view      ItemView
+			roundNote string
+		)
 		err := c.atomic(func(c *call) error {
 			b := c.b
 			was, err := b.Item(id)
@@ -577,17 +588,30 @@ func setItemStatus(_ context.Context, c *call, in setStatusIn) (setStatusOut, er
 			case statusReopen:
 				it, err = b.ReopenItem(id)
 			case "scheduled":
-				it, err = b.ScheduleItem(id, at)
+				if in.Repeat == "" {
+					it, err = b.ScheduleItem(id, at)
+				} else {
+					it, err = b.ScheduleItemRepeat(id, at, in.Repeat)
+				}
 			default:
 				it, err = b.SetItemStatus(id, store.ItemStatus(in.Status))
 			}
 			if err != nil {
 				return err
 			}
+			after := map[string]any{"status": it.Status, "scheduledAt": it.ScheduledAt, "repeat": it.Repeat}
+			round := in.Status == string(store.StatusDone) && was.Repeat != "" && it.Status == store.StatusScheduled
+			if round {
+				after["round"] = true
+			}
 			if err := c.record("set_item_status", "item", it.ID, it.ProjectID, it.UpdatedAt, was.UpdatedAt,
-				map[string]any{"status": was.Status, "scheduledAt": was.ScheduledAt, "startedAt": was.StartedAt, "doneAt": was.DoneAt, "doneWith": was.DoneWith},
-				map[string]any{"status": it.Status, "scheduledAt": it.ScheduledAt}); err != nil {
+				map[string]any{"status": was.Status, "scheduledAt": was.ScheduledAt, "startedAt": was.StartedAt, "doneAt": was.DoneAt, "doneWith": was.DoneWith, "repeat": was.Repeat},
+				after); err != nil {
 				return err
+			}
+			if round {
+				roundNote = fmt.Sprintf("#%d 是循环的改进点（%s）：已完成这一轮，回到定时，下次 %s。要结束循环，改为 todo 或用 repeat off 重新定时。",
+					it.ID, store.RepeatLabel(it.Repeat), time.UnixMilli(it.ScheduledAt).Format("2006-01-02 15:04"))
 			}
 			it.AIChange = &store.AIChange{Client: c.client, Action: "set_item_status", At: it.UpdatedAt}
 			view = w.item(it, false)
@@ -603,6 +627,9 @@ func setItemStatus(_ context.Context, c *call, in setStatusIn) (setStatusOut, er
 			continue
 		}
 		out.Items = append(out.Items, view)
+		if roundNote != "" {
+			out.Rounds = append(out.Rounds, roundNote)
+		}
 	}
 	if len(out.Items) == 0 {
 		msgs := make([]string, len(out.Failed))

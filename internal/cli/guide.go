@@ -34,7 +34,8 @@ vibe-atlas item note ID --append "内容"
 长文可通过管道传给 --append -。替换用 --replace "正文" --expected-updated-at 毫秒值。`)
 	}
 	if full {
-		parts = append(parts, "用户明确要求后可用 vibe-atlas item status ID doing 或 done。完成父项会连带完成子项。")
+		parts = append(parts, `用户明确要求后可用 vibe-atlas item status ID doing 或 done。完成父项会连带完成子项。
+用户要求循环提醒时：vibe-atlas item status ID scheduled --scheduled-at "2027-01-15 09:00" --repeat weekly:1,4。循环的条目标为 done 只完成这一轮，会回到定时排到下一次。`)
 	}
 	return strings.Join(parts, "\n\n")
 }

@@ -158,7 +158,7 @@ func (s *Store) millis() int64 { return s.now().UnixMilli() }
 
 // schemaVersion is the structure this code reads and writes, kept in the
 // database's user_version.
-const schemaVersion = 14
+const schemaVersion = 15
 
 // migrations[v] brings a database from version v to v+1.
 var migrations = []string{
@@ -438,6 +438,22 @@ CREATE INDEX ai_changes_by_session ON ai_changes (session, id);`,
 	// bridge process session stands for, as a conversation goes on.
 	`ALTER TABLE ai_changes ADD COLUMN agent_session TEXT NOT NULL DEFAULT '';
 CREATE INDEX ai_changes_by_agent_session ON ai_changes (agent_session, id) WHERE agent_session <> '';`,
+
+	// 14: recurring items. repeat_rule is the rule of a recurring item (see
+	// Repeat), NULL for none; item_rounds are the rounds of one done, each
+	// with when it was due and, if it was, started. The trash keeps both:
+	// rounds, a JSON list of {"due", "started", "done"}.
+	`ALTER TABLE items ADD COLUMN repeat_rule TEXT;
+CREATE TABLE item_rounds (
+	id         INTEGER PRIMARY KEY,
+	item_id    INTEGER NOT NULL REFERENCES items (id) ON DELETE CASCADE,
+	due_at     INTEGER NOT NULL DEFAULT 0,
+	started_at INTEGER NOT NULL DEFAULT 0,
+	done_at    INTEGER NOT NULL
+);
+CREATE INDEX item_rounds_by_item ON item_rounds (item_id, done_at);
+ALTER TABLE trash ADD COLUMN repeat_rule TEXT;
+ALTER TABLE trash ADD COLUMN rounds TEXT NOT NULL DEFAULT '[]';`,
 }
 
 // rebuilds are the migrations that build anew a table others refer to.

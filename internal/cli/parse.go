@@ -371,6 +371,9 @@ func checkSchedule(p map[string]any) error {
 	if (p["status"] == "scheduled") != (p["scheduledAt"] != nil) {
 		return errors.New("定时需要同时指定 scheduled 和 --scheduled-at")
 	}
+	if p["repeat"] != nil && p["status"] != "scheduled" {
+		return errors.New("--repeat 需要同时指定 scheduled 和 --scheduled-at")
+	}
 	return nil
 }
 

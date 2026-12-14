@@ -518,6 +518,18 @@ func (u *undoer) restoreStatus(c aiChange) error {
 		nullable(Num(c.before, "scheduledAt")), now, it.ID); err != nil {
 		return err
 	}
+	// A recurring item keeps its rule as it was, and forgets the round
+	// the change finished.
+	if _, ok := c.before["repeat"]; ok {
+		if _, err := tx.Exec(`UPDATE items SET repeat_rule = ? WHERE id = ?`, nullableText(Text(c.before, "repeat")), it.ID); err != nil {
+			return err
+		}
+	}
+	if c.after["round"] == true {
+		if _, err := tx.Exec(`DELETE FROM item_rounds WHERE item_id = ? AND done_at = ?`, it.ID, c.at); err != nil {
+			return err
+		}
+	}
 	if status == StatusDone {
 		return carryDone(tx, it.ID, now)
 	}

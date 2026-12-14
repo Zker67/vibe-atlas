@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -192,8 +193,8 @@ func TestOpenUpgradesVersion13(t *testing.T) {
 	db.Close()
 
 	s := must(Open(path))
-	if v := must(s.Version()); v != 14 {
-		t.Fatalf("version = %d, want 14", v)
+	if v := must(s.Version()); v != schemaVersion {
+		t.Fatalf("version = %d, want %d", v, schemaVersion)
 	}
 	shape := tableShape(t, s.db)
 	if shape["ai_changes_by_agent_session"] != "index" {
@@ -210,12 +211,12 @@ func TestOpenUpgradesVersion13(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`PRAGMA user_version = 15`); err != nil {
+	if _, err := db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion+1)); err != nil {
 		t.Fatal(err)
 	}
 	db.Close()
 	if _, err := Open(path); err == nil || !strings.Contains(err.Error(), "更新版本") {
-		t.Fatalf("Open of version 15 = %v", err)
+		t.Fatalf("Open of version %d = %v", schemaVersion+1, err)
 	}
 }
 

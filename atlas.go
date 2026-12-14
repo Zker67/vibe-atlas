@@ -599,11 +599,16 @@ func (a *Atlas) SetItemDeeplink(id int64, link string) (store.Item, error) {
 	return a.editItem(func(db *store.Store) (store.Item, error) { return db.SetItemDeeplink(id, link) })
 }
 
-// SetItemStatus moves an item to to do, doing, scheduled or done.
+// SetItemStatus moves an item to to do, doing, scheduled or done. A
+// recurring item is never done: done, it finishes its round and comes back
+// scheduled for the next one.
 func (a *Atlas) SetItemStatus(id int64, status store.ItemStatus) (store.Item, error) {
 	it, err := a.editItem(func(db *store.Store) (store.Item, error) { return db.SetItemStatus(id, status) })
 	if err == nil && status != store.StatusScheduled {
 		a.dismissNotifications(id)
+	}
+	if err == nil && status == store.StatusDone && it.Status == store.StatusScheduled {
+		a.wakeScheduler()
 	}
 	return it, err
 }
@@ -626,6 +631,48 @@ func (a *Atlas) ScheduleItems(ids []int64, at int64) ([]store.Item, error) {
 		a.wakeScheduler()
 	}
 	return items, err
+}
+
+// ScheduleItemRepeat sets an item's status to scheduled for at (Unix
+// milliseconds), recurring by the rule repeat, such as weekly:1,4@09:00
+// (see store.ParseRepeat), or, with repeat "", once.
+func (a *Atlas) ScheduleItemRepeat(id, at int64, repeat string) (store.Item, error) {
+	it, err := a.editItem(func(db *store.Store) (store.Item, error) { return db.ScheduleItemRepeat(id, at, repeat) })
+	if err == nil {
+		a.dismissNotifications(id)
+		a.wakeScheduler()
+	}
+	return it, err
+}
+
+// ScheduleItemsRepeat schedules each item in ids as ScheduleItemRepeat does.
+func (a *Atlas) ScheduleItemsRepeat(ids []int64, at int64, repeat string) ([]store.Item, error) {
+	items, err := a.editItems(func(db *store.Store) ([]store.Item, error) { return db.ScheduleItemsRepeat(ids, at, repeat) })
+	if err == nil {
+		a.dismissNotifications(ids...)
+		a.wakeScheduler()
+	}
+	return items, err
+}
+
+// UndoRound takes back the last round a recurring item finished: it goes
+// back to that round's time, doing again when the round was started.
+func (a *Atlas) UndoRound(id int64) (store.Item, error) {
+	it, err := a.editItem(func(db *store.Store) (store.Item, error) { return db.UndoRound(id) })
+	if err == nil {
+		a.wakeScheduler()
+	}
+	return it, err
+}
+
+// ItemRounds returns how many rounds a recurring item has finished, and
+// the last of them.
+func (a *Atlas) ItemRounds(id int64) (store.Rounds, error) {
+	db, err := a.store()
+	if err != nil {
+		return store.Rounds{}, err
+	}
+	return db.ItemRounds(id)
 }
 
 // SnoozeItem reschedules an item to a later time at (Unix milliseconds) and

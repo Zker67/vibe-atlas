@@ -1,6 +1,17 @@
 import { useState, type KeyboardEvent, type ReactNode } from "react";
-import { AlarmClock, BellRing, CalendarClock, CalendarDays, ChevronLeft, ChevronRight, Clock, X } from "lucide-react";
+import { AlarmClock, BellRing, CalendarClock, CalendarDays, ChevronLeft, ChevronRight, Clock, Repeat, X } from "lucide-react";
 import { formatScheduled, fullTime, isItemDue, schedulePresets, scheduledBadge, snoozePresets, useNow } from "@/lib/time";
+import {
+  REPEAT_KINDS,
+  WEEKDAY_NAMES,
+  firstRepeat,
+  parseRepeat,
+  repeatLabel,
+  repeatText,
+  weekdayOf,
+  type RepeatKind,
+  type RepeatRule,
+} from "@/lib/repeat";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -149,31 +160,155 @@ function MiniCalendar({ value, now, onPick }: { value: number; now: number; onPi
   );
 }
 
-/** Shared body for picking a one-shot schedule time, with quick presets and a 24-hour custom time. */
+/**
+ * The repeat options, in the place of the presets at the same height: how
+ * often, the weekdays of a weekly repeat, and when it comes next.
+ */
+function RepeatOptions({
+  kind,
+  onKind,
+  weekdays,
+  onWeekdays,
+  monthDay,
+  rule,
+  next,
+  now,
+}: {
+  kind: RepeatKind;
+  onKind(kind: RepeatKind): void;
+  weekdays: number[];
+  onWeekdays(days: number[]): void;
+  monthDay: number;
+  rule: RepeatRule | null;
+  next: number;
+  now: number;
+}) {
+  return (
+    <div className="flex h-full flex-col gap-2 px-1 pt-0.5">
+      <div className="flex items-center gap-1.5 text-xs font-medium">
+        <Repeat className="size-3.5 text-scheduled" />
+        循环
+      </div>
+      <div role="group" aria-label="多久一次" className="grid grid-cols-4 gap-0.5 rounded-md bg-muted p-0.5">
+        {REPEAT_KINDS.map((k) => (
+          <button
+            key={k.kind}
+            type="button"
+            aria-pressed={kind === k.kind}
+            onClick={() => onKind(k.kind)}
+            className={cn(
+              "h-6 rounded-[5px] text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
+              kind === k.kind && "bg-background font-medium text-foreground shadow-xs",
+            )}
+          >
+            {k.label}
+          </button>
+        ))}
+      </div>
+      {kind === "weekly" && (
+        <div role="group" aria-label="星期几" className="grid grid-cols-7 gap-1">
+          {WEEKDAY_NAMES.map((name, i) => {
+            const d = i + 1;
+            const on = weekdays.includes(d);
+            return (
+              <button
+                key={d}
+                type="button"
+                aria-pressed={on}
+                aria-label={`周${name}`}
+                onClick={() => {
+                  const days = on ? weekdays.filter((x) => x !== d) : [...weekdays, d];
+                  days.sort((a, b) => a - b);
+                  onWeekdays(days);
+                }}
+                className={cn(
+                  "grid h-7 place-items-center rounded-md border border-input text-xs transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
+                  on && "border-primary bg-primary font-medium text-primary-foreground hover:bg-primary hover:text-primary-foreground",
+                )}
+              >
+                {name}
+              </button>
+            );
+          })}
+        </div>
+      )}
+      <p className="text-[11px] leading-relaxed text-muted-foreground">
+        {kind === "daily" && "每天这个时间提醒一次。"}
+        {kind === "weekdays" && "周一到周五，每天这个时间提醒一次。"}
+        {kind === "weekly" && (weekdays.length ? "选中的每一天都提醒，可以多选。" : "至少选一天。")}
+        {kind === "monthly" &&
+          `每月 ${monthDay} 号提醒，改下面的日期换一天。${monthDay > 28 ? "没有这一天的月份用月末。" : ""}`}
+      </p>
+      <div className="mt-auto rounded-md bg-muted/60 px-2 py-1.5 text-xs">
+        <div className="font-medium">{rule ? repeatLabel(rule) : "还没选好"}</div>
+        <div className="text-[11px] text-muted-foreground">
+          {rule && next ? `下次 ${formatScheduled(next, now)}，完成一轮后自动排到下一次` : "完成一轮后自动排到下一次"}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Shared body for picking a schedule: quick presets and a 24-hour custom
+ * time for once, or, with 循环 on, a repeat in the presets' place.
+ */
 function SchedulePickerBody({
   currentAt,
+  currentRepeat = "",
   onPick,
   onClear,
 }: {
   currentAt: number;
-  onPick(at: number): void;
+  /** The rule of a recurring item, "" for none. */
+  currentRepeat?: string;
+  /** The time picked, and the rule as Go keeps it, "" for once. */
+  onPick(at: number, repeat: string): void;
   onClear?: () => void;
 }) {
   const now = useNow();
+  const current = parseRepeat(currentRepeat);
   const base = currentAt > now ? currentAt : now + 60 * 60_000;
   const [day, setDay] = useState(() => midnight(base));
   const [clock, setClock] = useState(() => {
+    if (current) return clockText(current.hour * 60 + current.minute);
     const d = new Date(base);
     return clockText(d.getHours() * 60 + d.getMinutes());
   });
   const [calendar, setCalendar] = useState(false);
+  const [loop, setLoop] = useState(!!current);
+  const [kind, setKind] = useState<RepeatKind>(current?.kind ?? "daily");
+  const [weekdays, setWeekdays] = useState<number[]>(() => (current?.kind === "weekly" ? current.days : [weekdayOf(base)]));
+  const [monthDay, setMonthDay] = useState(() => (current?.kind === "monthly" ? current.days[0]! : new Date(base).getDate()));
   const presets = schedulePresets(now);
+
+  /** Picks a day; a monthly repeat follows it. */
+  function pickDay(d: number) {
+    setDay(d);
+    setMonthDay(new Date(d).getDate());
+  }
 
   const today = midnight(now);
   const minutes = parseClock(clock);
   const at = minutes === null ? 0 : new Date(day).setHours(Math.floor(minutes / 60), minutes % 60, 0, 0);
   const past = at > 0 && at <= now;
-  const ok = at > 0 && !past;
+  const rule: RepeatRule | null =
+    loop && minutes !== null && !(kind === "weekly" && weekdays.length === 0)
+      ? {
+          kind,
+          days: kind === "weekly" ? weekdays : kind === "monthly" ? [monthDay] : [],
+          hour: Math.floor(minutes / 60),
+          minute: minutes % 60,
+        }
+      : null;
+  // A repeat starts at its next time on or after the day picked, today's gone by or not.
+  const firstAt = rule && at > 0 ? firstRepeat(rule, at, now) : 0;
+  const ok = loop ? firstAt > 0 : at > 0 && !past;
+  const pick = () => {
+    if (!ok) return;
+    if (rule) onPick(firstAt, repeatText(rule));
+    else onPick(at, "");
+  };
 
   /** ↑ ↓ move the time by 5 minutes, wrapping within the day. */
   function onClockKey(e: KeyboardEvent<HTMLInputElement>) {
@@ -194,9 +329,20 @@ function SchedulePickerBody({
             value={day}
             now={now}
             onPick={(d) => {
-              setDay(d);
+              pickDay(d);
               setCalendar(false);
             }}
+          />
+        ) : loop ? (
+          <RepeatOptions
+            kind={kind}
+            onKind={setKind}
+            weekdays={weekdays}
+            onWeekdays={setWeekdays}
+            monthDay={monthDay}
+            rule={rule}
+            next={firstAt}
+            now={now}
           />
         ) : (
           <div className="flex flex-col gap-0.5">
@@ -204,7 +350,7 @@ function SchedulePickerBody({
               <button
                 key={p.label}
                 type="button"
-                onClick={() => onPick(p.at)}
+                onClick={() => onPick(p.at, "")}
                 className="flex h-8 items-center justify-between rounded-md px-2 text-xs transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
               >
                 <span className="flex items-center gap-2 font-medium">
@@ -222,17 +368,36 @@ function SchedulePickerBody({
         className="flex flex-col gap-2 px-1"
         onSubmit={(e) => {
           e.preventDefault();
-          if (ok) onPick(at);
+          pick();
         }}
       >
-        <div className="text-xs font-medium text-muted-foreground">自定义时间</div>
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-medium text-muted-foreground">{loop ? "从哪天开始、几点提醒" : "自定义时间"}</span>
+          <button
+            type="button"
+            aria-pressed={loop}
+            title={loop ? "改回只提醒一次" : "每天、工作日、每周或每月提醒"}
+            onClick={() => {
+              setCalendar(false);
+              if (!loop && !current) setWeekdays([weekdayOf(day)]);
+              setLoop(!loop);
+            }}
+            className={cn(
+              "-my-1 inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
+              loop && "signal-chip [--chip:var(--scheduled)] font-medium",
+            )}
+          >
+            <Repeat className="size-3.5" />
+            循环
+          </button>
+        </div>
         <div className="flex items-center gap-1.5">
           <div className="flex h-7 min-w-0 flex-1 items-center rounded-md border border-input">
             <button
               type="button"
               aria-label="前一天"
               disabled={day <= today}
-              onClick={() => setDay((d) => addDays(d, -1))}
+              onClick={() => pickDay(addDays(day, -1))}
               className="grid h-full w-6 shrink-0 place-items-center rounded-l-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
             >
               <ChevronLeft className="size-3.5" />
@@ -247,7 +412,7 @@ function SchedulePickerBody({
             <button
               type="button"
               aria-label="后一天"
-              onClick={() => setDay((d) => addDays(d, 1))}
+              onClick={() => pickDay(addDays(day, 1))}
               className="grid h-full w-6 shrink-0 place-items-center text-muted-foreground hover:bg-accent hover:text-foreground"
             >
               <ChevronRight className="size-3.5" />
@@ -289,8 +454,16 @@ function SchedulePickerBody({
               取消定时
             </Button>
           )}
-          <span className={cn("text-[11px]", past || minutes === null ? "text-destructive" : "text-muted-foreground")}>
-            {minutes === null ? "时间格式如 18:30" : past ? "这个时间已过" : scheduledBadge(at, now).label}
+          <span className={cn("text-[11px]", (!loop && past) || minutes === null ? "text-destructive" : "text-muted-foreground")}>
+            {minutes === null
+              ? "时间格式如 18:30"
+              : loop
+                ? firstAt
+                  ? scheduledBadge(firstAt, now).label
+                  : ""
+                : past
+                  ? "这个时间已过"
+                  : scheduledBadge(at, now).label}
           </span>
           <Button type="submit" size="sm" className="h-7 px-3 text-xs" disabled={!ok}>
             确定
@@ -304,13 +477,17 @@ function SchedulePickerBody({
 /** Inline popover for setting or changing an item's schedule from the detail panel. */
 export function SchedulePopover({
   value,
+  repeat = "",
   onPick,
   onClear,
   align = "start",
   children,
 }: {
   value: number;
-  onPick(at: number): void;
+  /** The rule of a recurring item, "" for none. */
+  repeat?: string;
+  /** The time picked, and the rule as Go keeps it, "" for once. */
+  onPick(at: number, repeat: string): void;
   onClear?: () => void;
   align?: "start" | "center" | "end";
   children: ReactNode;
@@ -321,11 +498,12 @@ export function SchedulePopover({
       <PopoverTrigger asChild>{children}</PopoverTrigger>
       <PopoverContent align={align} className="w-72 p-2.5">
         <SchedulePickerBody
-          key={value}
+          key={`${value}-${repeat}`}
           currentAt={value}
-          onPick={(at) => {
+          currentRepeat={repeat}
+          onPick={(at, rule) => {
             setOpen(false);
-            onPick(at);
+            onPick(at, rule);
           }}
           onClear={
             onClear
@@ -356,18 +534,19 @@ export function ScheduleDialog() {
             {req?.title ?? (count > 1 ? `为 ${count} 条改进点设置定时` : req?.currentAt ? "修改定时" : "设置定时")}
           </DialogTitle>
           <DialogDescription className="text-xs">
-            到时间会弹出桌面通知并高亮提醒，不会自动切换为「进行中」。
+            到时间会弹出桌面通知并高亮提醒，不会自动切换为「进行中」。点「循环」可以每天、工作日、每周或每月提醒。
           </DialogDescription>
         </DialogHeader>
         {req && (
           <SchedulePickerBody
-            key={`${req.ids.join(",")}-${req.currentAt ?? 0}`}
+            key={`${req.ids.join(",")}-${req.currentAt ?? 0}-${req.currentRepeat ?? ""}`}
             currentAt={req.currentAt ?? 0}
-            onPick={(at) => {
+            currentRepeat={req.currentRepeat}
+            onPick={(at, repeat) => {
               const ids = req.ids;
               closeSchedule();
-              if (ids.length === 1) void scheduleItem(ids[0]!, at);
-              else if (ids.length > 1) void scheduleItems(ids, at);
+              if (ids.length === 1) void scheduleItem(ids[0]!, at, repeat);
+              else if (ids.length > 1) void scheduleItems(ids, at, repeat);
             }}
             onClear={
               req.ids.length === 1 && (req.currentAt ?? 0) > 0
@@ -391,15 +570,16 @@ export function ScheduledChip({
   now,
   className,
 }: {
-  item: { status: string; scheduledAt: number };
+  item: { status: string; scheduledAt: number; repeat?: string };
   now: number;
   className?: string;
 }) {
   if (item.status !== "scheduled" || !item.scheduledAt) return null;
   const { due, label } = scheduledBadge(item.scheduledAt, now);
+  const rule = repeatLabel(item.repeat);
   return (
     <span
-      title={fullTime(item.scheduledAt)}
+      title={rule ? `${fullTime(item.scheduledAt)} · 循环：${rule}` : fullTime(item.scheduledAt)}
       className={cn(
         "meta-mono inline-flex h-5 shrink-0 items-center gap-1 rounded-md px-1.5 text-[11px] whitespace-nowrap",
         due
@@ -410,6 +590,7 @@ export function ScheduledChip({
     >
       {due ? <BellRing className="size-3 shrink-0" /> : <AlarmClock className="size-3 shrink-0 text-scheduled" />}
       {label}
+      {rule && <Repeat aria-label={`循环：${rule}`} className="size-3 shrink-0 opacity-80" />}
     </span>
   );
 }

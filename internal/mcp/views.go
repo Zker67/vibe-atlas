@@ -85,6 +85,10 @@ type ItemLine struct {
 	// ScheduledAt is set on a scheduled item, and Due once its time came.
 	ScheduledAt string `json:"scheduledAt,omitempty"`
 	Due         bool   `json:"due,omitempty"`
+	// Repeat is the rule of a recurring item (as weekly:1,4@09:00) and
+	// RepeatLabel says it in words (每周一、周四 09:00).
+	Repeat      string `json:"repeat,omitempty"`
+	RepeatLabel string `json:"repeatLabel,omitempty"`
 	// Ready marks, among the items no prerequisite holds back, those whose
 	// prerequisites were all done: 可以开始.
 	Ready bool `json:"ready,omitempty"`
@@ -99,6 +103,7 @@ func itemLine(it store.Item, modules map[int64]string) ItemLine {
 		v.ScheduledAt = timeText(it.ScheduledAt)
 		v.Due = isDue(it)
 	}
+	v.Repeat, v.RepeatLabel = it.Repeat, store.RepeatLabel(it.Repeat)
 	return v
 }
 
@@ -131,6 +136,10 @@ type ItemView struct {
 	ScheduledAt   string  `json:"scheduledAt,omitempty"`
 	// Due is set on a scheduled item whose time came.
 	Due bool `json:"due,omitempty"`
+	// Repeat is the rule of a recurring item, RepeatLabel says it in
+	// words: done, it comes back scheduled for the next time of the rule.
+	Repeat      string `json:"repeat,omitempty"`
+	RepeatLabel string `json:"repeatLabel,omitempty"`
 	// UpdatedAt is when the item last changed, in Unix milliseconds: give
 	// it as expectedUpdatedAt to replace the notes.
 	UpdatedAt int64           `json:"updatedAt"`
@@ -146,7 +155,7 @@ func itemView(it store.Item, modules map[int64]string) ItemView {
 		Type: string(it.Type), TypeLabel: typeLabels[it.Type], Status: string(it.Status), StatusLabel: statusLabels[it.Status],
 		ModuleID: it.ModuleID, Module: modules[it.ModuleID], Deeplink: it.Deeplink, HasNote: it.Note != "",
 		StartedAt: timeText(it.StartedAt), DoneAt: timeText(it.DoneAt), ScheduledAt: timeText(it.ScheduledAt),
-		Due: isDue(it), UpdatedAt: it.UpdatedAt, AIChange: it.AIChange,
+		Due: isDue(it), Repeat: it.Repeat, RepeatLabel: store.RepeatLabel(it.Repeat), UpdatedAt: it.UpdatedAt, AIChange: it.AIChange,
 	}
 }
 

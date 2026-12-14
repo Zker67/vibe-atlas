@@ -41,7 +41,11 @@ type Backend interface {
 	SetItemDeeplink(id int64, link string) (store.Item, error)
 	WriteItemNote(id int64, text string, replace bool, expected int64) (store.Item, error)
 	SetItemStatus(id int64, status store.ItemStatus) (store.Item, error)
+	// ScheduleItem keeps the repeat of a recurring item; ScheduleItemRepeat
+	// sets it, or clears it with "".
 	ScheduleItem(id, at int64) (store.Item, error)
+	ScheduleItemRepeat(id, at int64, repeat string) (store.Item, error)
+	ItemRounds(id int64) (store.Rounds, error)
 	ReopenItem(id int64) (store.Item, error)
 	WriteProjectDescription(id int64, text string, replace bool, expected int64) (store.Project, error)
 	SetProjectStage(id int64, stage store.ProjectStage) (store.Project, error)

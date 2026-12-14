@@ -27,6 +27,7 @@
 | Claude Code hooks | 暂不做 | AI 可通过 [MCP](../../plans/2026-12-11-mcp/00-overview.md) 或 [CLI + Skill](../../plans/2026-12-14-cli-skill/00-overview.md) 主动访问本机服务。例外（用户 2026-11-08 明确要求）：只读本机的 Claude Code / Codex / codeg 会话供「选择会话」，以及点开 Claude Code 会话链接时运行一次 `claude --desktop --resume`，见 [本机会话计划](../../plans/2026-11-08-local-sessions/00-overview.md)；用户 2026-11-16 明确要求：项目栏可以打开会话来源软件「在文件夹新建会话」的链接，只到输入框、不预填不发送，见 [新建会话计划](../../plans/2026-11-16-new-session-in-folder/00-overview.md) |
 | 会话编排、分线程、git worktree 管理 | 不做 | 一次只发一条，由人决定 |
 | 定时给特定应用发送提示词 | 不做 | 由人主动发送 |
+| 定时对接 AI 编程软件自动化（到点触发 Claude Code / Codex 的自动化，或让它们定时来取活） | 暂不做 | 用户（2026-12-14）：目前定时只要自己看得到，CLI 和 MCP 能看到就行，不需要 AI 定时来取。见 [循环定时计划](../../plans/2026-12-14-recurring-items/00-overview.md) |
 | 完整的预制提示词管理：标签、变量、给 AI 读、定时发送 | 不做 | 和 AI、自动发送绑在一起。轻量的「提示词片段」作为候选留在 backlog |
 | 云同步、账号、多设备 | 不做 | 一个人在一台电脑上开发，不需要 |
 | 多人协作：成员、权限、Cycle、估点 | 不做 | 这是 Linear 变重的原因 |

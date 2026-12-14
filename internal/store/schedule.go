@@ -1,6 +1,10 @@
 package store
 
-import "database/sql"
+import (
+	"database/sql"
+	"errors"
+	"time"
+)
 
 // DueItem is a scheduled item whose time has come, together with the
 // project and organization it belongs to, for desktop notifications and
@@ -14,50 +18,88 @@ type DueItem struct {
 
 // ScheduleItem sets an item's status to scheduled with target time at
 // (Unix milliseconds) and clears any prior reminder mark so the app
-// reminds the user again when at arrives.
+// reminds the user again when at arrives. A recurring item stays one: at
+// is the time of its round.
 func (s *Store) ScheduleItem(id, at int64) (Item, error) {
 	if at <= 0 {
 		return Item{}, userErr("请先设置有效的定时时间")
 	}
-	return s.updateItem(id, s.scheduleTx(at))
+	return s.updateItem(id, s.scheduleTx(at, nil))
 }
 
-// ScheduleItems schedules each item in ids for at, in one transaction.
+// ScheduleItems schedules each item in ids for at, in one transaction, as
+// ScheduleItem does.
 func (s *Store) ScheduleItems(ids []int64, at int64) ([]Item, error) {
 	if at <= 0 {
 		return nil, userErr("请先设置有效的定时时间")
 	}
-	return s.updateItems(ids, s.scheduleTx(at))
+	return s.updateItems(ids, s.scheduleTx(at, nil))
+}
+
+// ScheduleItemRepeat schedules an item for at with the repeat rule given
+// (see ParseRepeat; the parts left out are taken from at), or, with ""
+// or RepeatOff, for at once, no longer recurring. Recurring, the item is
+// due at the first time of the rule at or after at, and not before now.
+func (s *Store) ScheduleItemRepeat(id, at int64, repeat string) (Item, error) {
+	if at <= 0 {
+		return Item{}, userErr("请先设置有效的定时时间")
+	}
+	return s.updateItem(id, s.scheduleTx(at, &repeat))
+}
+
+// ScheduleItemsRepeat schedules each item in ids as ScheduleItemRepeat
+// does, in one transaction.
+func (s *Store) ScheduleItemsRepeat(ids []int64, at int64, repeat string) ([]Item, error) {
+	if at <= 0 {
+		return nil, userErr("请先设置有效的定时时间")
+	}
+	return s.updateItems(ids, s.scheduleTx(at, &repeat))
 }
 
 // SnoozeItem moves a scheduled (or any) item's reminder time to at and
-// clears its reminded_at mark so it fires again at the new time.
+// clears its reminded_at mark so it fires again at the new time. A
+// recurring item puts off this round only.
 func (s *Store) SnoozeItem(id, at int64) (Item, error) {
 	return s.ScheduleItem(id, at)
 }
 
-// UnscheduleItem clears a scheduled item's timer and returns it to todo.
-// Items in other statuses are returned as they are.
+// UnscheduleItem clears a scheduled item's timer, and its repeat, and
+// returns it to todo. Items in other statuses keep their status.
 func (s *Store) UnscheduleItem(id int64) (Item, error) {
 	return s.updateItem(id, func(tx *sql.Tx, it Item) error {
-		if it.Status != StatusScheduled && it.ScheduledAt == 0 && it.RemindedAt == 0 {
+		if it.Status != StatusScheduled && it.ScheduledAt == 0 && it.RemindedAt == 0 && it.Repeat == "" {
 			return nil
 		}
 		now := s.millis()
 		if it.Status == StatusScheduled {
-			_, err := tx.Exec(`UPDATE items SET status = 'todo', scheduled_at = NULL, reminded_at = NULL, updated_at = ? WHERE id = ?`, now, id)
+			_, err := tx.Exec(`UPDATE items SET status = 'todo', scheduled_at = NULL, reminded_at = NULL, repeat_rule = NULL, updated_at = ? WHERE id = ?`, now, id)
 			return err
 		}
-		_, err := tx.Exec(`UPDATE items SET scheduled_at = NULL, reminded_at = NULL, updated_at = ? WHERE id = ?`, now, id)
+		_, err := tx.Exec(`UPDATE items SET scheduled_at = NULL, reminded_at = NULL, repeat_rule = NULL, updated_at = ? WHERE id = ?`, now, id)
 		return err
 	})
 }
 
-func (s *Store) scheduleTx(at int64) func(tx *sql.Tx, it Item) error {
+// scheduleTx schedules an item for at. repeat nil keeps its repeat as it
+// is; "" or RepeatOff clears it; else it is the rule to set.
+func (s *Store) scheduleTx(at int64, repeat *string) func(tx *sql.Tx, it Item) error {
 	return func(tx *sql.Tx, it Item) error {
 		now := s.millis()
-		if _, err := tx.Exec(`UPDATE items SET status = 'scheduled', scheduled_at = ?, reminded_at = NULL, done_at = NULL, done_with = NULL, updated_at = ? WHERE id = ?`,
-			at, now, it.ID); err != nil {
+		rule := it.Repeat
+		if repeat != nil {
+			rule = ""
+			if *repeat != "" && *repeat != RepeatOff {
+				r, err := ParseRepeat(*repeat, time.UnixMilli(at))
+				if err != nil {
+					return err
+				}
+				rule = r.String()
+				at = repeatFirst(r, at, now)
+			}
+		}
+		if _, err := tx.Exec(`UPDATE items SET status = 'scheduled', scheduled_at = ?, reminded_at = NULL, done_at = NULL, done_with = NULL,
+				repeat_rule = ?, updated_at = ? WHERE id = ?`,
+			at, nullableText(rule), now, it.ID); err != nil {
 			return err
 		}
 		if it.Status == StatusDone {
@@ -67,9 +109,128 @@ func (s *Store) scheduleTx(at int64) func(tx *sql.Tx, it Item) error {
 	}
 }
 
+// Round is one round of a recurring item, done.
+type Round struct {
+	// DueAt is when the round was due, 0 when it was not known.
+	DueAt int64 `json:"dueAt"`
+	// StartedAt is when the round was started, 0 when it was done without.
+	StartedAt int64 `json:"startedAt"`
+	DoneAt    int64 `json:"doneAt"`
+}
+
+// Rounds are the rounds a recurring item has done.
+type Rounds struct {
+	// Total is how many there are.
+	Total int `json:"total"`
+	// Recent are the last ones, the last done first, at most roundsRecent.
+	Recent []Round `json:"recent"`
+}
+
+// roundsRecent is how many rounds ItemRounds lists at most.
+const roundsRecent = 10
+
+// completeRoundIn finishes the round of recurring item it, done now: the
+// round is kept, and the item comes back scheduled for the first time of
+// its rule after both its round and now. Finishing early, before the
+// round's time, does not bring the same round back.
+func completeRoundIn(tx *sql.Tx, it Item, now int64) error {
+	rule, err := ParseRepeat(it.Repeat, time.UnixMilli(it.ScheduledAt))
+	if err != nil {
+		return err
+	}
+	next := rule.Next(time.UnixMilli(max(now, it.ScheduledAt)))
+	if next.IsZero() {
+		return userErr("算不出下一次的时间")
+	}
+	if _, err := tx.Exec(`INSERT INTO item_rounds (item_id, due_at, started_at, done_at) VALUES (?, ?, ?, ?)`,
+		it.ID, it.ScheduledAt, it.StartedAt, now); err != nil {
+		return err
+	}
+	_, err = tx.Exec(`UPDATE items SET status = 'scheduled', scheduled_at = ?, reminded_at = NULL, started_at = NULL, done_at = NULL, done_with = NULL,
+			updated_at = ? WHERE id = ?`, next.UnixMilli(), now, it.ID)
+	return err
+}
+
+// UndoRound takes back the last round recurring item id finished: it goes
+// back to the time of that round, doing again when the round was started.
+func (s *Store) UndoRound(id int64) (Item, error) {
+	return s.updateItem(id, func(tx *sql.Tx, it Item) error {
+		if it.Repeat == "" {
+			return userErr("这一条不是循环的改进点")
+		}
+		var (
+			roundID int64
+			r       Round
+		)
+		err := tx.QueryRow(`SELECT id, due_at, started_at, done_at FROM item_rounds WHERE item_id = ? ORDER BY done_at DESC, id DESC LIMIT 1`, id).
+			Scan(&roundID, &r.DueAt, &r.StartedAt, &r.DoneAt)
+		if errors.Is(err, sql.ErrNoRows) {
+			return userErr("还没有完成过")
+		}
+		if err != nil {
+			return err
+		}
+		return undoRoundIn(tx, it, roundID, r, s.millis())
+	})
+}
+
+// undoRoundIn puts item it back as it was before round r, kept as roundID,
+// and forgets the round. Gone past, the round is not reminded again.
+func undoRoundIn(tx *sql.Tx, it Item, roundID int64, r Round, now int64) error {
+	status := StatusScheduled
+	if r.StartedAt > 0 {
+		status = StatusDoing
+	}
+	due := r.DueAt
+	if due <= 0 {
+		due = it.ScheduledAt
+	}
+	var reminded any
+	if due <= now {
+		reminded = now
+	}
+	if _, err := tx.Exec(`DELETE FROM item_rounds WHERE id = ?`, roundID); err != nil {
+		return err
+	}
+	_, err := tx.Exec(`UPDATE items SET status = ?, scheduled_at = ?, started_at = ?, reminded_at = ?, done_at = NULL, done_with = NULL, updated_at = ? WHERE id = ?`,
+		status, due, nullable(r.StartedAt), reminded, now, it.ID)
+	return err
+}
+
+// ItemRounds returns the rounds item id has done.
+func (s *Store) ItemRounds(id int64) (Rounds, error) {
+	if _, err := s.Item(id); err != nil {
+		return Rounds{}, err
+	}
+	return roundsIn(s.conn(), id)
+}
+
+func roundsIn(q interface {
+	QueryRow(query string, args ...any) *sql.Row
+	Query(query string, args ...any) (*sql.Rows, error)
+}, id int64) (Rounds, error) {
+	out := Rounds{Recent: []Round{}}
+	if err := q.QueryRow(`SELECT COUNT(*) FROM item_rounds WHERE item_id = ?`, id).Scan(&out.Total); err != nil {
+		return out, err
+	}
+	rows, err := q.Query(`SELECT due_at, started_at, done_at FROM item_rounds WHERE item_id = ? ORDER BY done_at DESC, id DESC LIMIT ?`, id, roundsRecent)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var r Round
+		if err := rows.Scan(&r.DueAt, &r.StartedAt, &r.DoneAt); err != nil {
+			return out, err
+		}
+		out.Recent = append(out.Recent, r)
+	}
+	return out, rows.Err()
+}
+
 const dueItemSelect = `SELECT i.id, i.project_id, COALESCE(i.parent_id, 0), COALESCE(i.module_id, 0), i.type, i.status, i.title, '', i.deeplink,
 	i.sort_order, i.created_at, COALESCE(i.started_at, 0), COALESCE(i.done_at, 0), COALESCE(i.done_with, 0),
-	COALESCE(i.scheduled_at, 0), COALESCE(i.reminded_at, 0), i.updated_at,
+	COALESCE(i.scheduled_at, 0), COALESCE(i.reminded_at, 0), COALESCE(i.repeat_rule, ''), i.updated_at,
 	p.name, p.org_id, COALESCE(o.name, '')
 	FROM items i
 	JOIN projects p ON p.id = i.project_id
@@ -80,7 +241,7 @@ func scanDueItem(row scanner) (DueItem, error) {
 	it := &d.Item
 	err := row.Scan(&it.ID, &it.ProjectID, &it.ParentID, &it.ModuleID, &it.Type, &it.Status, &it.Title, &it.Note, &it.Deeplink,
 		&it.SortOrder, &it.CreatedAt, &it.StartedAt, &it.DoneAt, &it.DoneWith,
-		&it.ScheduledAt, &it.RemindedAt, &it.UpdatedAt,
+		&it.ScheduledAt, &it.RemindedAt, &it.Repeat, &it.UpdatedAt,
 		&d.ProjectName, &d.OrgID, &d.OrgName)
 	return d, err
 }
@@ -139,4 +300,12 @@ func (s *Store) ClaimDueItems() ([]DueItem, error) {
 		return nil
 	})
 	return claimed, err
+}
+
+// nullableText is NULL for "", as a column of no text takes it.
+func nullableText(v string) any {
+	if v == "" {
+		return nil
+	}
+	return v
 }

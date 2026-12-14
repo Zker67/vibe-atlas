@@ -202,6 +202,15 @@ func (s *scheduler) resolveClick(id string) (FocusTarget, bool) {
 	return FocusTarget{OrgID: p.OrgID, ProjectID: it.ProjectID, ItemID: it.ID}, true
 }
 
+// dueTitle is an item's title as a notification shows it: a recurring
+// item's says its rule, as 「看周报（每周一 09:00）」.
+func dueTitle(it store.Item) string {
+	if label := store.RepeatLabel(it.Repeat); label != "" {
+		return it.Title + "（" + label + "）"
+	}
+	return it.Title
+}
+
 // formatDueNotifications builds the desktop notifications to show for a batch
 // of newly due items: one per item up to maxSingleNotifications, else one
 // summary notification to avoid flooding the desktop on catch-up.
@@ -216,7 +225,7 @@ func formatDueNotifications(items []store.DueItem) []mygo.NotificationOptions {
 				ID:       fmt.Sprintf("%s%d", notifItemPrefix, d.Item.ID),
 				Title:    "定时改进点已到时间",
 				Subtitle: d.ProjectName,
-				Body:     d.Item.Title,
+				Body:     dueTitle(d.Item),
 				Group:    "scheduled-items",
 			})
 		}

@@ -31,14 +31,14 @@ type trashRef struct {
 
 const trashColumns = `t.id, t.batch, t.deleted_at, t.item_id, t.project_id, COALESCE(t.parent_id, 0), COALESCE(t.module_id, 0),
 	t.type, t.status, t.title, t.note, t.deeplink, t.created_at, COALESCE(t.started_at, 0), COALESCE(t.done_at, 0),
-	COALESCE(t.done_with, 0), COALESCE(t.scheduled_at, 0), COALESCE(t.reminded_at, 0), t.updated_at, json_array_length(t.lifted)`
+	COALESCE(t.done_with, 0), COALESCE(t.scheduled_at, 0), COALESCE(t.reminded_at, 0), COALESCE(t.repeat_rule, ''), t.updated_at, json_array_length(t.lifted)`
 
 func scanTrash(row scanner) (TrashEntry, error) {
 	var e TrashEntry
 	it := &e.Item
 	err := row.Scan(&e.ID, &e.Batch, &e.DeletedAt, &it.ID, &it.ProjectID, &it.ParentID, &it.ModuleID,
 		&it.Type, &it.Status, &it.Title, &it.Note, &it.Deeplink, &it.CreatedAt, &it.StartedAt, &it.DoneAt,
-		&it.DoneWith, &it.ScheduledAt, &it.RemindedAt, &it.UpdatedAt, &e.Lifted)
+		&it.DoneWith, &it.ScheduledAt, &it.RemindedAt, &it.Repeat, &it.UpdatedAt, &e.Lifted)
 	return e, err
 }
 
@@ -121,17 +121,51 @@ func trashItemIn(tx *sql.Tx, id, batch, now int64) error {
 	if err != nil {
 		return err
 	}
+	rounds, err := trashRoundsIn(tx, id)
+	if err != nil {
+		return err
+	}
 	if _, err := tx.Exec(`INSERT INTO trash (batch, deleted_at, item_id, project_id, parent_id, parent_created, place, module_id,
-			type, status, title, note, deeplink, auto_title, created_at, started_at, done_at, done_with, scheduled_at, reminded_at, updated_at, lifted, carried,
-			deps, canvas_x, canvas_y)
+			type, status, title, note, deeplink, auto_title, created_at, started_at, done_at, done_with, scheduled_at, reminded_at, repeat_rule, updated_at, lifted, carried,
+			deps, canvas_x, canvas_y, rounds)
 		SELECT ?, ?, id, project_id, parent_id, ?, ?, module_id,
-			type, status, title, note, deeplink, auto_title, created_at, started_at, done_at, done_with, scheduled_at, reminded_at, updated_at, ?, ?,
-			?, (SELECT x FROM item_canvas WHERE item_id = items.id), (SELECT y FROM item_canvas WHERE item_id = items.id)
+			type, status, title, note, deeplink, auto_title, created_at, started_at, done_at, done_with, scheduled_at, reminded_at, repeat_rule, updated_at, ?, ?,
+			?, (SELECT x FROM item_canvas WHERE item_id = items.id), (SELECT y FROM item_canvas WHERE item_id = items.id), ?
 		FROM items WHERE id = ?`,
-		batch, now, parentCreated, slices.Index(siblings, id), lifted, carried, deps, id); err != nil {
+		batch, now, parentCreated, slices.Index(siblings, id), lifted, carried, deps, rounds, id); err != nil {
 		return err
 	}
 	return deleteItemIn(tx, id)
+}
+
+// trashRound is a round of a recurring item as the trash keeps it.
+type trashRound struct {
+	Due     int64 `json:"due"`
+	Started int64 `json:"started"`
+	Done    int64 `json:"done"`
+}
+
+// trashRoundsIn returns the rounds item id has done as a JSON list of
+// trashRound, the first done first.
+func trashRoundsIn(tx *sql.Tx, id int64) (string, error) {
+	rows, err := tx.Query(`SELECT due_at, started_at, done_at FROM item_rounds WHERE item_id = ? ORDER BY done_at, id`, id)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	rounds := []trashRound{}
+	for rows.Next() {
+		var r trashRound
+		if err := rows.Scan(&r.Due, &r.Started, &r.Done); err != nil {
+			return "", err
+		}
+		rounds = append(rounds, r)
+	}
+	if err := rows.Err(); err != nil {
+		return "", err
+	}
+	b, err := json.Marshal(rounds)
+	return string(b), err
 }
 
 // refsIn returns the items a query of (id, created_at) selects as a JSON
@@ -228,13 +262,14 @@ func restoreEntryIn(tx *sql.Tx, entryID, now int64) (Item, error) {
 		parentID, parentCreated, moduleID sql.NullInt64
 		doneWith                          sql.NullInt64
 		liftedJSON, carriedJSON, depsJSON string
+		roundsJSON                        string
 		canvasX, canvasY                  sql.NullFloat64
 	)
 	err := tx.QueryRow(`SELECT item_id, project_id, parent_id, parent_created, place, module_id, done_with, lifted, carried,
-			deps, canvas_x, canvas_y
+			deps, canvas_x, canvas_y, rounds
 		FROM trash WHERE id = ?`, entryID).
 		Scan(&id, &projectID, &parentID, &parentCreated, &place, &moduleID, &doneWith, &liftedJSON, &carriedJSON,
-			&depsJSON, &canvasX, &canvasY)
+			&depsJSON, &canvasX, &canvasY, &roundsJSON)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Item{}, ErrNotFound
 	}
@@ -246,6 +281,10 @@ func restoreEntryIn(tx *sql.Tx, entryID, now int64) (Item, error) {
 		return Item{}, err
 	}
 	if err := json.Unmarshal([]byte(carriedJSON), &carried); err != nil {
+		return Item{}, err
+	}
+	var rounds []trashRound
+	if err := json.Unmarshal([]byte(roundsJSON), &rounds); err != nil {
 		return Item{}, err
 	}
 
@@ -279,10 +318,15 @@ func restoreEntryIn(tx *sql.Tx, entryID, now int64) (Item, error) {
 		}
 	}
 	if _, err := tx.Exec(`INSERT INTO items (id, project_id, parent_id, module_id, type, status, title, note, deeplink,
-			auto_title, sort_order, created_at, started_at, done_at, scheduled_at, reminded_at, updated_at)
-		SELECT ?, project_id, ?, ?, type, status, title, note, deeplink, auto_title, 0, created_at, started_at, done_at, scheduled_at, reminded_at, updated_at
+			auto_title, sort_order, created_at, started_at, done_at, scheduled_at, reminded_at, repeat_rule, updated_at)
+		SELECT ?, project_id, ?, ?, type, status, title, note, deeplink, auto_title, 0, created_at, started_at, done_at, scheduled_at, reminded_at, repeat_rule, updated_at
 		FROM trash WHERE id = ?`, newID, nullable(parent), nullable(module), entryID); err != nil {
 		return Item{}, err
+	}
+	for _, r := range rounds {
+		if _, err := tx.Exec(`INSERT INTO item_rounds (item_id, due_at, started_at, done_at) VALUES (?, ?, ?, ?)`, newID, r.Due, r.Started, r.Done); err != nil {
+			return Item{}, err
+		}
 	}
 	if _, err := tx.Exec(`DELETE FROM trash WHERE id = ?`, entryID); err != nil {
 		return Item{}, err

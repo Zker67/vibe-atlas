@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 )
 
 // ItemType is the kind of an item.
@@ -73,7 +74,12 @@ type Item struct {
 	// RemindedAt is when the app last raised a desktop notification for
 	// ScheduledAt, in Unix milliseconds, or 0 while not yet reminded.
 	RemindedAt int64 `json:"remindedAt"`
-	UpdatedAt  int64 `json:"updatedAt"`
+	// Repeat is the rule of a recurring item, as Repeat.String writes it,
+	// or "": done, it comes back scheduled for the next time of the rule.
+	// A recurring item that is doing keeps ScheduledAt, the time of the
+	// round it works on.
+	Repeat    string `json:"repeat"`
+	UpdatedAt int64  `json:"updatedAt"`
 	// AIChange is the change an AI app made through MCP when it is the
 	// item's last one, or nil.
 	AIChange *AIChange `json:"aiChange,omitempty"`
@@ -81,14 +87,14 @@ type Item struct {
 
 const itemColumns = `id, project_id, COALESCE(parent_id, 0), COALESCE(module_id, 0), type, status, title, note, deeplink,
 	sort_order, created_at, COALESCE(started_at, 0), COALESCE(done_at, 0), COALESCE(done_with, 0),
-	COALESCE(scheduled_at, 0), COALESCE(reminded_at, 0), updated_at, ` + itemAIChange
+	COALESCE(scheduled_at, 0), COALESCE(reminded_at, 0), COALESCE(repeat_rule, ''), updated_at, ` + itemAIChange
 
 func scanItem(row scanner) (Item, error) {
 	var it Item
 	var change sql.NullString
 	err := row.Scan(&it.ID, &it.ProjectID, &it.ParentID, &it.ModuleID, &it.Type, &it.Status, &it.Title, &it.Note, &it.Deeplink,
 		&it.SortOrder, &it.CreatedAt, &it.StartedAt, &it.DoneAt, &it.DoneWith,
-		&it.ScheduledAt, &it.RemindedAt, &it.UpdatedAt, &change)
+		&it.ScheduledAt, &it.RemindedAt, &it.Repeat, &it.UpdatedAt, &change)
 	it.AIChange = decodeAIChange(change)
 	return it, err
 }
@@ -161,6 +167,11 @@ type NewItem struct {
 	// ScheduledAt is when a scheduled item reminds the user, in Unix
 	// milliseconds, or 0 for none.
 	ScheduledAt int64 `json:"scheduledAt,omitempty"`
+	// Repeat makes a scheduled item recurring: a rule as ParseRepeat reads
+	// it, the parts left out taken from ScheduledAt. The item is then first
+	// due at the first time of the rule at or after ScheduledAt. "" for
+	// none.
+	Repeat string `json:"repeat,omitempty"`
 }
 
 // checkModule fails unless moduleID is 0 or a module of the project.
@@ -257,7 +268,17 @@ func checkNewItem(in NewItem) (NewItem, error) {
 		return in, userErr("请先设置定时时间")
 	}
 	if in.Status != StatusScheduled {
+		if in.Repeat != "" {
+			return in, userErr("循环只能用在定时的改进点上")
+		}
 		in.ScheduledAt = 0
+	}
+	if in.Repeat != "" {
+		rule, err := ParseRepeat(in.Repeat, time.UnixMilli(in.ScheduledAt))
+		if err != nil {
+			return in, err
+		}
+		in.Repeat = rule.String()
 	}
 	if err := checkText(in.Note, "备注"); err != nil {
 		return in, err
@@ -295,8 +316,17 @@ func (s *Store) insertItem(tx *sql.Tx, in NewItem) (int64, error) {
 	case StatusDone:
 		done = now
 	}
-	_, err = tx.Exec(`INSERT INTO items (id, project_id, parent_id, module_id, type, status, title, note, deeplink, sort_order, created_at, started_at, done_at, scheduled_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, in.ProjectID, nullable(in.ParentID), nullable(in.ModuleID), in.Type, in.Status, in.Title, in.Note, in.Deeplink, order, now, nullable(started), nullable(done), nullable(in.ScheduledAt), now)
+	var repeat any
+	if in.Repeat != "" {
+		rule, err := ParseRepeat(in.Repeat, time.UnixMilli(in.ScheduledAt))
+		if err != nil {
+			return 0, err
+		}
+		in.ScheduledAt = repeatFirst(rule, in.ScheduledAt, now)
+		repeat = rule.String()
+	}
+	_, err = tx.Exec(`INSERT INTO items (id, project_id, parent_id, module_id, type, status, title, note, deeplink, sort_order, created_at, started_at, done_at, scheduled_at, repeat_rule, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, in.ProjectID, nullable(in.ParentID), nullable(in.ModuleID), in.Type, in.Status, in.Title, in.Note, in.Deeplink, order, now, nullable(started), nullable(done), nullable(in.ScheduledAt), repeat, now)
 	if err != nil {
 		return 0, err
 	}
@@ -439,6 +469,9 @@ func (s *Store) SetItemDeeplink(id int64, link string) (Item, error) {
 // and so does reopening a done item, which keeps its place among the items
 // to do. Done, it carries the items under it not done yet along (see
 // carryDone); taken out of done, it takes those back (see uncarryDone).
+// A recurring item is never done: done, it finishes its round and comes
+// back scheduled for the next (see completeRoundIn); back to do, it stops
+// recurring.
 func (s *Store) SetItemStatus(id int64, status ItemStatus) (Item, error) {
 	if !status.valid() {
 		return Item{}, userErr("未知的状态：%s", status)
@@ -449,16 +482,26 @@ func (s *Store) SetItemStatus(id int64, status ItemStatus) (Item, error) {
 			var err error
 			switch status {
 			case StatusDoing:
-				_, err = tx.Exec(`UPDATE items SET status = 'doing', started_at = ?, done_at = NULL, done_with = NULL, scheduled_at = NULL, reminded_at = NULL, updated_at = ? WHERE id = ?`, now, now, id)
+				// A recurring item keeps the time of the round it starts.
+				_, err = tx.Exec(`UPDATE items SET status = 'doing', started_at = ?, done_at = NULL, done_with = NULL,
+					scheduled_at = CASE WHEN repeat_rule IS NULL THEN NULL ELSE scheduled_at END, reminded_at = NULL, updated_at = ? WHERE id = ?`, now, now, id)
 			case StatusDone:
+				if it.Repeat != "" {
+					// Done, a recurring item comes back for its next round;
+					// the items under it stay as they are.
+					return completeRoundIn(tx, it, now)
+				}
 				_, err = tx.Exec(`UPDATE items SET status = 'done', done_at = ?, done_with = NULL, scheduled_at = NULL, reminded_at = NULL, updated_at = ? WHERE id = ?`, now, now, id)
 			case StatusTodo:
-				_, err = tx.Exec(`UPDATE items SET status = 'todo', started_at = NULL, done_at = NULL, done_with = NULL, scheduled_at = NULL, reminded_at = NULL, updated_at = ? WHERE id = ?`, now, id)
+				_, err = tx.Exec(`UPDATE items SET status = 'todo', started_at = NULL, done_at = NULL, done_with = NULL, scheduled_at = NULL, reminded_at = NULL,
+					repeat_rule = NULL, updated_at = ? WHERE id = ?`, now, id)
 			case StatusScheduled:
 				if it.ScheduledAt <= 0 {
 					return userErr("请先设置定时时间")
 				}
-				_, err = tx.Exec(`UPDATE items SET status = 'scheduled', done_at = NULL, done_with = NULL, reminded_at = NULL, updated_at = ? WHERE id = ?`, now, id)
+				// A recurring item back from doing waits for its round again.
+				_, err = tx.Exec(`UPDATE items SET status = 'scheduled', done_at = NULL, done_with = NULL, reminded_at = NULL,
+					started_at = CASE WHEN repeat_rule IS NULL THEN started_at ELSE NULL END, updated_at = ? WHERE id = ?`, now, id)
 			}
 			if err != nil {
 				return err
@@ -502,10 +545,11 @@ const below = `(WITH RECURSIVE down(id) AS (
 	) SELECT id FROM down)`
 
 // carryDone marks the items under id not done yet done, as carried by it.
-// Items done already keep their status, their time and what carried them.
+// Items done already keep their status, their time and what carried them;
+// recurring items keep their rounds, done by hand.
 func carryDone(tx *sql.Tx, id, now int64) error {
 	_, err := tx.Exec(`UPDATE items SET status = 'done', done_at = ?, done_with = ?, scheduled_at = NULL, reminded_at = NULL, updated_at = ?
-		WHERE status != 'done' AND id IN `+below, now, id, now, id)
+		WHERE status != 'done' AND repeat_rule IS NULL AND id IN `+below, now, id, now, id)
 	return err
 }
 

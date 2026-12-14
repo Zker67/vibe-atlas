@@ -27,6 +27,9 @@ func summary(method string, out map[string]any) string {
 		if when, ok := item["scheduledAt"].(string); ok {
 			b.WriteString("  · " + when)
 		}
+		if label, ok := item["repeatLabel"].(string); ok && label != "" {
+			b.WriteString("  · 循环 " + label)
+		}
 		b.WriteByte('\n')
 	}
 	rows := func(field string) {

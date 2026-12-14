@@ -21,17 +21,19 @@ import {
   Pencil,
   Play,
   Plus,
+  Repeat,
   Shapes,
   X,
   type LucideIcon,
 } from "lucide-react";
-import type { Item, ItemStatus, ItemType, Session } from "@/mygo";
+import type { Item, ItemStatus, ItemType, Rounds, Session } from "@/mygo";
 import { errorMessage } from "@/lib/api";
 import { useDebouncedSave } from "@/lib/debounce";
 import { isComposing } from "@/lib/keys";
 import { statusInfo, STATUSES, TYPES, UNSORTED } from "@/lib/labels";
 import { stageFaded } from "@/lib/project-sort";
 import { Glide, useChangedOnce, useEntrance } from "@/lib/motion";
+import { repeatLabel } from "@/lib/repeat";
 import { duration, formatScheduled, formatTime, fullTime, isItemDue, scheduledBadge, useNow } from "@/lib/time";
 import { ancestors, buildForest } from "@/lib/tree";
 import { cn } from "@/lib/utils";
@@ -52,6 +54,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   copyItem,
+  itemRounds,
   moveItemToProject,
   openDeeplink,
   openLink,
@@ -247,7 +250,7 @@ function StatusSegments({ item }: { item: Item }) {
       value={item.status}
       onPick={(status) => {
         if (status === "scheduled") {
-          askSchedule({ ids: [item.id], currentAt: item.scheduledAt });
+          askSchedule({ ids: [item.id], currentAt: item.scheduledAt, currentRepeat: item.repeat });
         } else {
           void setItemStatus(item.id, status);
         }
@@ -351,7 +354,8 @@ function Timeline({ item }: { item: Item }) {
           {s.note && <span className="ml-auto min-w-0 truncate text-muted-foreground">{s.note}</span>}
         </li>
       ))}
-      {scheduled ? <ScheduleStep item={item} now={now} /> : schedulable && <AddScheduleStep item={item} />}
+      {scheduled ? <ScheduleStep item={item} now={now} /> : schedulable && !item.repeat && <AddScheduleStep item={item} />}
+      {item.repeat && <RepeatStep item={item} now={now} />}
       {item.aiChange && (
         <li className="relative flex h-7 items-center gap-2 px-1.5">
           <Bot className="size-3.5 shrink-0 text-muted-foreground" />
@@ -385,7 +389,12 @@ function ScheduleStep({ item, now }: { item: Item; now: number }) {
     <li className="relative flex h-7 items-center gap-2 px-1.5">
       {due ? <BellRing className="size-3.5 shrink-0 text-scheduled" /> : <Clock className="size-3.5 shrink-0 text-scheduled" />}
       <span className="shrink-0 text-muted-foreground">定时</span>
-      <SchedulePopover value={item.scheduledAt} onPick={(at) => void scheduleItem(item.id, at)} onClear={() => void unscheduleItem(item.id)}>
+      <SchedulePopover
+        value={item.scheduledAt}
+        repeat={item.repeat}
+        onPick={(at, repeat) => void scheduleItem(item.id, at, repeat)}
+        onClear={() => void unscheduleItem(item.id)}
+      >
         <button
           type="button"
           title={`${fullTime(item.scheduledAt)}，点击修改`}
@@ -424,9 +433,73 @@ function ScheduleStep({ item, now }: { item: Item; now: number }) {
               <X className="size-3.5" />
             </button>
           </TooltipTrigger>
-          <TooltipContent>取消定时，退回待办</TooltipContent>
+          <TooltipContent>{item.repeat ? "取消定时和循环，退回待办" : "取消定时，退回待办"}</TooltipContent>
         </Tooltip>
       </span>
+    </li>
+  );
+}
+
+/**
+ * A recurring item's rule under its schedule: the rule opens the picker;
+ * how many rounds it finished, the last ones under the pointer.
+ */
+function RepeatStep({ item, now }: { item: Item; now: number }) {
+  // Fetched again whenever the item changes: a round finished or taken back changes it.
+  const [loaded, setLoaded] = useState<{ id: number; at: number; rounds: Rounds } | null>(null);
+  const { id, updatedAt } = item;
+  useEffect(() => {
+    let live = true;
+    void itemRounds(id).then((r) => {
+      if (live && r) setLoaded({ id, at: updatedAt, rounds: r });
+    });
+    return () => {
+      live = false;
+    };
+  }, [id, updatedAt]);
+  const rounds = loaded?.id === id ? loaded.rounds : null;
+  const last = rounds?.recent[0];
+  return (
+    <li className="relative flex h-7 items-center gap-2 px-1.5">
+      <Repeat className="size-3.5 shrink-0 text-scheduled" />
+      <span className="shrink-0 text-muted-foreground">循环</span>
+      <SchedulePopover
+        value={item.scheduledAt}
+        repeat={item.repeat}
+        onPick={(at, repeat) => void scheduleItem(item.id, at, repeat)}
+        onClear={() => void unscheduleItem(item.id)}
+      >
+        <button
+          type="button"
+          title="点击修改循环"
+          className="-mx-1 inline-flex h-6 min-w-0 items-center truncate rounded-md px-1 text-foreground/90 transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+        >
+          {repeatLabel(item.repeat)}
+        </button>
+      </SchedulePopover>
+      {rounds && (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <span className="ml-auto shrink-0 text-muted-foreground">
+              {rounds.total ? `已完成 ${rounds.total} 轮` : "还没完成过"}
+            </span>
+          </TooltipTrigger>
+          <TooltipContent className="flex flex-col gap-0.5">
+            {last ? (
+              <>
+                <span>上次 {formatTime(last.doneAt, now)}</span>
+                {rounds.recent.slice(1, 5).map((r) => (
+                  <span key={r.doneAt} className="meta-mono text-muted-foreground">
+                    {fullTime(r.doneAt)}
+                  </span>
+                ))}
+              </>
+            ) : (
+              "完成一轮后，这条会回到定时、排到下一次"
+            )}
+          </TooltipContent>
+        </Tooltip>
+      )}
     </li>
   );
 }
@@ -436,7 +509,7 @@ function AddScheduleStep({ item }: { item: Item }) {
   return (
     <li className="relative flex h-7 items-center gap-2 px-1.5">
       <AlarmClock className="size-3.5 shrink-0 text-muted-foreground/70" />
-      <SchedulePopover value={0} onPick={(at) => void scheduleItem(item.id, at)}>
+      <SchedulePopover value={0} onPick={(at, repeat) => void scheduleItem(item.id, at, repeat)}>
         <button
           type="button"
           className="-mx-1 inline-flex h-6 items-center rounded-md px-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"

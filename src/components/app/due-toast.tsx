@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { BellRing, Clock, Eye, Play, X } from "lucide-react";
 import type { DueItem } from "@/mygo";
+import { repeatLabel } from "@/lib/repeat";
 import { Button } from "@/components/ui/button";
 import {
   dismissAllDueAlerts,
@@ -99,6 +100,7 @@ function DueCard({ due }: { due: DueItem }) {
             <span className="truncate">{projectName}</span>
             <span>·</span>
             <span className="shrink-0 font-medium text-scheduled">已到点</span>
+            {item.repeat && <span className="shrink-0">· {repeatLabel(item.repeat)}</span>}
           </div>
           <div className="mt-0.5 line-clamp-2 text-xs font-medium text-foreground">{item.title}</div>
         </div>

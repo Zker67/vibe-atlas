@@ -37,6 +37,7 @@ import {
   Pause,
   Play,
   Plus,
+  Repeat,
   RotateCcw,
   Trash2,
   Wrench,
@@ -48,6 +49,7 @@ import { cn } from "@/lib/utils";
 import { acceleratorKeys, isComposing } from "@/lib/keys";
 import { nextType, statusInfo, UNSORTED } from "@/lib/labels";
 import { isChores, stageFaded } from "@/lib/project-sort";
+import { repeatLabel } from "@/lib/repeat";
 import { elapsed, formatTime, isItemDue, snoozePresets, useNow } from "@/lib/time";
 import { errorMessage, run } from "@/lib/api";
 import { ancestors, applyMove, buildForest, linkSource, subtreeIds, topMost, type Row, type TreeRows } from "@/lib/tree";
@@ -678,7 +680,10 @@ function QueueDnd({ trees, children }: { trees: TreeRows[][]; children: ReactNod
       void moveItemsToProject(group.map((g) => g.id), drop.projectId);
     } else if (drop.kind === "section") {
       if (drop.section === "scheduled") {
-        askSchedule({ ids: group.map((g) => g.id) });
+        askSchedule({
+          ids: group.map((g) => g.id),
+          ...(group.length === 1 && { currentAt: group[0]!.scheduledAt, currentRepeat: group[0]!.repeat }),
+        });
         return;
       }
       // The top-level ones dropped on 待办 go first among the items to do, in
@@ -1514,7 +1519,13 @@ function RowTime({ item }: { item: Item }) {
     text = formatTime(item.doneAt, now);
   }
   if (!text) return null;
-  return <span className="meta-mono shrink-0 text-muted-foreground">{text}</span>;
+  const rule = item.repeat ? repeatLabel(item.repeat) : "";
+  return (
+    <span className="meta-mono inline-flex shrink-0 items-center gap-1 text-muted-foreground" title={rule ? `循环：${rule}` : undefined}>
+      {text}
+      {rule && <Repeat aria-label={`循环：${rule}`} className="size-3 shrink-0 text-scheduled" />}
+    </span>
+  );
 }
 
 /** The row's buttons: to do/scheduled starts or finishes, due scheduled also snoozes; doing finishes; all copy. */
@@ -1555,7 +1566,7 @@ function RowActions({ item, shown }: { item: Item; shown: boolean }) {
         </SnoozeMenu>
       )}
       <IconButton
-        label="标为完成"
+        label={item.repeat ? "完成这一轮" : "标为完成"}
         shortcut="D"
         size="icon-xs"
         onClick={(e) => {
@@ -1600,13 +1611,18 @@ export function statusActions(item: Item): StatusAction[] {
     case "scheduled":
       return [
         { label: "开始进行", status: "doing", icon: Play, shortcut: "S" },
-        { label: "标为完成", status: "done", icon: CircleCheck, shortcut: "D" },
-        { label: "取消定时（退回待办）", status: "todo", icon: Pause, shortcut: "" },
+        { label: item.repeat ? "完成这一轮" : "标为完成", status: "done", icon: CircleCheck, shortcut: "D" },
+        { label: item.repeat ? "取消定时和循环（退回待办）" : "取消定时（退回待办）", status: "todo", icon: Pause, shortcut: "" },
       ];
     case "doing":
       return [
-        { label: "标为完成", status: "done", icon: CircleCheck, shortcut: "D" },
-        { label: "退回待办", status: "todo", icon: Pause, shortcut: "S" },
+        { label: item.repeat ? "完成这一轮" : "标为完成", status: "done", icon: CircleCheck, shortcut: "D" },
+        ...(item.repeat
+          ? [
+              { label: "退回定时", status: "scheduled", icon: Pause, shortcut: "S" } as const,
+              { label: "退回待办（结束循环）", status: "todo", icon: Pause, shortcut: "" } as const,
+            ]
+          : [{ label: "退回待办", status: "todo", icon: Pause, shortcut: "S" } as const]),
       ];
     case "done":
       return reopenStatus(item) === "doing"
@@ -1637,7 +1653,7 @@ function ItemMenuItems({ item }: { item: Item }) {
           {a.shortcut && <ContextMenuShortcut>{a.shortcut}</ContextMenuShortcut>}
         </ContextMenuItem>
       ))}
-      <ContextMenuItem onSelect={() => askSchedule({ ids: [item.id], currentAt: item.scheduledAt })}>
+      <ContextMenuItem onSelect={() => askSchedule({ ids: [item.id], currentAt: item.scheduledAt, currentRepeat: item.repeat })}>
         <Clock />
         {scheduled ? "修改定时…" : "设置定时…"}
       </ContextMenuItem>

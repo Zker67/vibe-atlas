@@ -51,6 +51,7 @@ func TestCLIParsing(t *testing.T) {
 		{"item", "add", "--stdin"}, {"item", "note", "12", "--append", "-"},
 		{"item", "move", "12", "--anchor", "2"}, {"item", "trash", "1,-3"},
 		{"item", "status", "2", "scheduled"}, {"item", "status", "2", "done", "--scheduled-at", "1"},
+		{"item", "status", "2", "done", "--repeat", "daily"}, {"item", "add", "t", "--repeat", "daily"},
 		{"items", "--unknown"}, {"items", "--limit", "0"}, {"item", "show", "0"},
 		{"item", "add", "t", "--json=false"}, {"item", "note", "12", "--append", "--json"},
 	} {

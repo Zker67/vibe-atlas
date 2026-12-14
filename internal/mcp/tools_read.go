@@ -543,6 +543,14 @@ type itemOut struct {
 	// waiting for it.
 	Prerequisites []ItemRef `json:"prerequisites"`
 	FollowUps     []ItemRef `json:"followUps"`
+	// Rounds are the rounds a recurring item finished: how many, and when
+	// the last was done.
+	Rounds *roundsView `json:"rounds,omitempty"`
+}
+
+type roundsView struct {
+	Total    int    `json:"total"`
+	LastDone string `json:"lastDone,omitempty"`
 }
 
 func getItem(_ context.Context, c *call, in itemIn) (itemOut, error) {
@@ -592,6 +600,16 @@ func getItem(_ context.Context, c *call, in itemIn) (itemOut, error) {
 		}
 		if d.FromID == it.ID {
 			out.FollowUps = append(out.FollowUps, itemRef(byID[d.ToID]))
+		}
+	}
+	if it.Repeat != "" {
+		rounds, err := c.b.ItemRounds(it.ID)
+		if err != nil {
+			return itemOut{}, err
+		}
+		out.Rounds = &roundsView{Total: rounds.Total}
+		if len(rounds.Recent) > 0 {
+			out.Rounds.LastDone = timeText(rounds.Recent[0].DoneAt)
 		}
 	}
 	return out, nil

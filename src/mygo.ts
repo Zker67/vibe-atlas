@@ -337,6 +337,13 @@ export interface Item {
    * ScheduledAt, in Unix milliseconds, or 0 while not yet reminded.
    */
   remindedAt: number;
+  /**
+   * Repeat is the rule of a recurring item, as Repeat.String writes it,
+   * or "": done, it comes back scheduled for the next time of the rule.
+   * A recurring item that is doing keeps ScheduledAt, the time of the
+   * round it works on.
+   */
+  repeat: string;
   updatedAt: number;
   /**
    * AIChange is the change an AI app made through MCP when it is the
@@ -447,6 +454,13 @@ export interface NewItem {
    * milliseconds, or 0 for none.
    */
   scheduledAt?: number;
+  /**
+   * Repeat makes a scheduled item recurring: a rule as ParseRepeat reads
+   * it, the parts left out taken from ScheduledAt. The item is then first
+   * due at the first time of the rule at or after ScheduledAt. "" for
+   * none.
+   */
+  repeat?: string;
 }
 
 /**
@@ -616,6 +630,23 @@ export interface Reclaim {
   readyBytes: number;
   /** NextAt is when the first of the others may go, 0 when there are none. */
   nextAt: number;
+}
+
+/** Round is one round of a recurring item, done. */
+export interface Round {
+  /** DueAt is when the round was due, 0 when it was not known. */
+  dueAt: number;
+  /** StartedAt is when the round was started, 0 when it was done without. */
+  startedAt: number;
+  doneAt: number;
+}
+
+/** Rounds are the rounds a recurring item has done. */
+export interface Rounds {
+  /** Total is how many there are. */
+  total: number;
+  /** Recent are the last ones, the last done first, at most roundsRecent. */
+  recent: Round[];
 }
 
 /**
@@ -1107,6 +1138,11 @@ export const Atlas = {
    */
   installUpdate: bind<[], void>("Atlas.InstallUpdate", () => []),
   /**
+   * ItemRounds returns how many rounds a recurring item has finished, and
+   * the last of them.
+   */
+  itemRounds: bind<[number], Rounds>("Atlas.ItemRounds", (id: number) => [id]),
+  /**
    * Items returns the items of a project: doing, to do in the user's order,
    * then done, the most recently done first.
    */
@@ -1273,8 +1309,16 @@ export const Atlas = {
   saveImageFrom: bind<[string], string>("Atlas.SaveImageFrom", (src: string) => [src]),
   /** ScheduleItem sets an item's status to scheduled for at (Unix milliseconds). */
   scheduleItem: bind<[number, number], Item>("Atlas.ScheduleItem", (id: number, at: number) => [id, at]),
+  /**
+   * ScheduleItemRepeat sets an item's status to scheduled for at (Unix
+   * milliseconds), recurring by the rule repeat, such as weekly:1,4@09:00
+   * (see store.ParseRepeat), or, with repeat "", once.
+   */
+  scheduleItemRepeat: bind<[number, number, string], Item>("Atlas.ScheduleItemRepeat", (id: number, at: number, repeat: string) => [id, at, repeat]),
   /** ScheduleItems sets each item in ids to scheduled for at (Unix milliseconds). */
   scheduleItems: bind<[number[], number], Item[]>("Atlas.ScheduleItems", (ids: number[], at: number) => [ids, at]),
+  /** ScheduleItemsRepeat schedules each item in ids as ScheduleItemRepeat does. */
+  scheduleItemsRepeat: bind<[number[], number, string], Item[]>("Atlas.ScheduleItemsRepeat", (ids: number[], at: number, repeat: string) => [ids, at, repeat]),
   /**
    * SearchNotes returns the items, of every project, whose note has every
    * word of the query, the latest changed first, at most 30, each with the
@@ -1340,7 +1384,11 @@ export const Atlas = {
   setItemModule: bind<[number, number], Item>("Atlas.SetItemModule", (id: number, moduleID: number) => [id, moduleID]),
   /** SetItemNote replaces the notes of an item, in Markdown. */
   setItemNote: bind<[number, string], Item>("Atlas.SetItemNote", (id: number, note: string) => [id, note]),
-  /** SetItemStatus moves an item to to do, doing, scheduled or done. */
+  /**
+   * SetItemStatus moves an item to to do, doing, scheduled or done. A
+   * recurring item is never done: done, it finishes its round and comes back
+   * scheduled for the next one.
+   */
   setItemStatus: bind<[number, ItemStatus], Item>("Atlas.SetItemStatus", (id: number, status: ItemStatus) => [id, status]),
   /** SetItemTitle changes the title of an item. */
   setItemTitle: bind<[number, string], Item>("Atlas.SetItemTitle", (id: number, title: string) => [id, title]),
@@ -1487,6 +1535,11 @@ export const Atlas = {
    * (session) not undone yet, the last first, all at once, as UndoAIChange.
    */
   undoAISession: bind<[string, boolean], UndoResult>("Atlas.UndoAISession", (session: string, force: boolean) => [session, force]),
+  /**
+   * UndoRound takes back the last round a recurring item finished: it goes
+   * back to that round's time, doing again when the round was started.
+   */
+  undoRound: bind<[number], Item>("Atlas.UndoRound", (id: number) => [id]),
   /**
    * UnmergeItems takes back the last merge, the one that made parentID: the
    * two items go back where they were and the parent is deleted. It refuses

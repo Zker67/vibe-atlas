@@ -414,11 +414,13 @@ func TestOpenUpgradesVersion9(t *testing.T) {
 	delete(after, "projects")
 	delete(after, "projects_by_name")
 	delete(after, "projects_chores")
-	// Migration 11 adds scheduled_at and reminded_at to items and trash, plus items_by_scheduled.
-	if got := after["items"]; !strings.HasSuffix(got, ",scheduled_at,reminded_at rows 3") {
+	// Migration 11 adds scheduled_at and reminded_at to items and trash,
+	// plus items_by_scheduled; migration 14 adds repeat_rule to both, the
+	// rounds to the trash and the table of rounds.
+	if got := after["items"]; !strings.HasSuffix(got, ",scheduled_at,reminded_at,repeat_rule rows 3") {
 		t.Fatalf("items after = %s", got)
 	}
-	if got := after["trash"]; !strings.HasSuffix(got, ",scheduled_at,reminded_at rows 1") {
+	if got := after["trash"]; !strings.HasSuffix(got, ",scheduled_at,reminded_at,repeat_rule,rounds rows 1") {
 		t.Fatalf("trash after = %s", got)
 	}
 	delete(before, "items")
@@ -433,6 +435,8 @@ func TestOpenUpgradesVersion9(t *testing.T) {
 	delete(after, "ai_changes_by_session")
 	// Migration 13 adds the conversation to it (TestOpenUpgradesVersion13).
 	delete(after, "ai_changes_by_agent_session")
+	delete(after, "item_rounds")
+	delete(after, "item_rounds_by_item")
 	if !maps.Equal(before, after) {
 		t.Fatalf("shape before %v, after %v", before, after)
 	}

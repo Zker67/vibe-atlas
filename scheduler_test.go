@@ -14,6 +14,12 @@ func TestFormatDueNotificationsSingleAndBatch(t *testing.T) {
 	if len(got) != 1 || got[0].ID != "item-due-42" || got[0].Subtitle != "vibe-atlas" || got[0].Body != "更新依赖" {
 		t.Fatalf("single = %+v", got)
 	}
+	recurring := []store.DueItem{
+		{Item: store.Item{ID: 7, Title: "看周报", Repeat: "weekly:1,4@09:00"}, ProjectName: "vibe-atlas"},
+	}
+	if got := formatDueNotifications(recurring); len(got) != 1 || got[0].Body != "看周报（每周一、周四 09:00）" {
+		t.Fatalf("recurring = %+v", got)
+	}
 
 	many := []store.DueItem{
 		{Item: store.Item{ID: 1, Title: "第一条"}, ProjectName: "A"},
