@@ -26,7 +26,7 @@ import {
 import { errorMessage, run, runOk } from "@/lib/api";
 import { brokenByMove } from "@/lib/deps";
 import { stageInfo } from "@/lib/labels";
-import { nextRepeat, parseRepeat } from "@/lib/repeat";
+import { parseRepeat, repeatAfter } from "@/lib/repeat";
 import { formatScheduled } from "@/lib/time";
 import { isChores, orderProjects, PROJECT_SORTS } from "@/lib/project-sort";
 import {
@@ -919,11 +919,16 @@ async function applyStatus(id: number, status: ItemStatus) {
 
 /**
  * Tells, once Go marked a recurring item done, that it finished its round
- * and when the next is; the toast offers to take the round back.
+ * and when the next is, or that it was the last and the item is done; the
+ * toast offers to take the round back.
  */
 function roundDone(status: ItemStatus, item: Item | undefined) {
-  if (status !== "done" || !item?.repeat || item.status !== "scheduled") return;
-  toast(`「${clip(item.title)}」完成这一轮，下次 ${formatScheduled(item.scheduledAt)}`, {
+  if (status !== "done" || !item?.repeat || (item.status !== "scheduled" && item.status !== "done")) return;
+  const text =
+    item.status === "done"
+      ? `「${clip(item.title)}」完成了最后一轮，循环结束`
+      : `「${clip(item.title)}」完成这一轮，下次 ${formatScheduled(item.scheduledAt)}`;
+  toast(text, {
     id: `round-${item.id}`,
     action: { label: "撤销", onClick: () => void undoRound(item.id) },
   });
@@ -1084,7 +1089,7 @@ function planned(items: Item[], { moves, change }: Plan): Item[] {
     if (byGo(i.id, to)) {
       return to === "done" ? { ...withStatus(i, to), doneWith: change.id } : { ...i, status: to, doneAt: 0, doneWith: 0 };
     }
-    if (i.id === change.id && change.reopen) return { ...i, status: to, doneAt: 0, doneWith: 0 };
+    if (i.id === change.id && change.reopen) return { ...i, status: to, doneAt: 0, doneWith: 0, repeat: "" };
     return { ...withStatus(i, to), doneWith: 0 };
   });
 }
@@ -1175,20 +1180,23 @@ export function moveItem(id: number, anchorId: number, place: Place) {
 /**
  * An item as it is once its status became status, as SetItemStatus stamps
  * it. A recurring item done finishes its round: it comes back scheduled for
- * the next; doing, it keeps the time of its round; back to do, it stops
- * recurring.
+ * the next, or, its last round, it is done and keeps its rule; doing, it
+ * keeps the time of its round; back to do, or out of done, it stops
+ * recurring. The count of its rounds only Go knows: the item it gives back
+ * says whether that was the last.
  */
 function withStatus(item: Item, status: ItemStatus): Item {
   if (item.status === status) return item;
   const now = Date.now();
+  if (item.status === "done") item = { ...item, repeat: "" };
   const rule = parseRepeat(item.repeat);
   switch (status) {
     case "doing":
       return { ...item, status, startedAt: now, doneAt: 0, scheduledAt: rule ? item.scheduledAt : 0, remindedAt: 0 };
     case "done":
       if (rule) {
-        const next = nextRepeat(rule, Math.max(now, item.scheduledAt));
-        return { ...item, status: "scheduled", startedAt: 0, doneAt: 0, scheduledAt: next, remindedAt: 0 };
+        const next = repeatAfter(rule, item.scheduledAt, now);
+        if (next) return { ...item, status: "scheduled", startedAt: 0, doneAt: 0, scheduledAt: next, remindedAt: 0 };
       }
       return { ...item, status, doneAt: now, scheduledAt: 0, remindedAt: 0 };
     case "todo":

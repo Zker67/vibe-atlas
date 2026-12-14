@@ -45,6 +45,9 @@ func Describe(e store.AIChangeEntry) string {
 		}
 		return "改了" + t + "的" + strings.Join(parts, "、")
 	case "set_item_status":
+		if e.After["round"] == true && store.ItemStatus(store.Text(e.After, "status")) == store.StatusDone {
+			return "完成" + t + "的最后一轮，循环结束"
+		}
 		switch store.ItemStatus(store.Text(e.After, "status")) {
 		case store.StatusDone:
 			return "把" + t + "标为完成"

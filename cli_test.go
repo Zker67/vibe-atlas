@@ -359,7 +359,7 @@ func TestCLIRecurringItems(t *testing.T) {
 	e := newCLI(t)
 	added := e.run(0, "", "item", "add", "看周报", "--status", "scheduled", "--scheduled-at", "2099-01-05 09:00", "--repeat", "weekly:1,4")
 	item := added["items"].([]any)[0].(map[string]any)
-	if item["repeat"] != "weekly:1,4@09:00" || item["repeatLabel"] != "每周一、周四 09:00" {
+	if !strings.HasPrefix(item["repeat"].(string), "FREQ=WEEKLY;BYDAY=MO,TH;") || item["repeatLabel"] != "每周一、周四 09:00" {
 		t.Fatal(item)
 	}
 	ref := strconv.FormatInt(int64(item["id"].(float64)), 10)
@@ -375,6 +375,10 @@ func TestCLIRecurringItems(t *testing.T) {
 	e.run(0, "", "item", "status", ref, "scheduled", "--scheduled-at", "2099-01-05 09:00", "--repeat", "off")
 	if it := e.run(0, "", "item", "show", ref)["item"].(map[string]any); it["repeat"] != nil {
 		t.Fatal(it)
+	}
+	every := e.run(0, "", "item", "status", ref, "scheduled", "--scheduled-at", "2099-01-05 09:00", "--repeat", "every:3h:09:00-18:00 until:2099-02-01")
+	if got := every["items"].([]any)[0].(map[string]any)["repeatLabel"]; got != "每 3 小时，09:00–18:00 之间，到 2099年2月1日" {
+		t.Fatal(got)
 	}
 	out := e.run(1, "", "item", "status", ref, "scheduled", "--scheduled-at", "2099-01-05 09:00", "--repeat", "yearly")
 	if p, _ := out["error"].(map[string]any); !strings.Contains(p["message"].(string), "循环的写法不对") {

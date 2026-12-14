@@ -549,7 +549,10 @@ type itemOut struct {
 }
 
 type roundsView struct {
-	Total    int    `json:"total"`
+	Total int `json:"total"`
+	// ThisRule is how many of them the rule it has now counts, toward its
+	// 共几次 when it has one.
+	ThisRule int    `json:"thisRule"`
 	LastDone string `json:"lastDone,omitempty"`
 }
 
@@ -607,7 +610,7 @@ func getItem(_ context.Context, c *call, in itemIn) (itemOut, error) {
 		if err != nil {
 			return itemOut{}, err
 		}
-		out.Rounds = &roundsView{Total: rounds.Total}
+		out.Rounds = &roundsView{Total: rounds.Total, ThisRule: rounds.ThisRule}
 		if len(rounds.Recent) > 0 {
 			out.Rounds.LastDone = timeText(rounds.Recent[0].DoneAt)
 		}

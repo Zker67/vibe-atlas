@@ -1,0 +1,439 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>循环规则弹层预览 · Vibe Atlas</title>
+<style>
+  :root {
+    --bg: oklch(0.965 0.003 95);
+    --fg: oklch(0.18 0 0);
+    --card: oklch(1 0 0);
+    --muted: oklch(0 0 0 / 4%);
+    --muted-fg: oklch(0.47 0 0);
+    --accent: oklch(0 0 0 / 6%);
+    --border: oklch(0 0 0 / 10%);
+    --input: oklch(0 0 0 / 13%);
+    --primary: oklch(0.18 0 0);
+    --primary-fg: oklch(0.98 0 0);
+    --scheduled: oklch(0.56 0.15 215);
+    --danger: oklch(0.58 0.2 27);
+    --r: 8px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: oklch(0.09 0 0); --fg: oklch(0.95 0 0); --card: oklch(0.16 0 0);
+      --muted: oklch(1 0 0 / 5%); --muted-fg: oklch(0.66 0 0); --accent: oklch(1 0 0 / 8%);
+      --border: oklch(1 0 0 / 9%); --input: oklch(1 0 0 / 12%);
+      --primary: oklch(0.95 0 0); --primary-fg: oklch(0.15 0 0); --scheduled: oklch(0.74 0.13 210);
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 13px/1.5 "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+  }
+  .page { max-width: 1040px; margin: 0 auto; padding: 32px 24px 64px; display: grid; grid-template-columns: 320px 1fr; gap: 40px; align-items: start; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .lead { color: var(--muted-fg); margin: 0 0 24px; }
+  header { grid-column: 1 / -1; }
+  .pop { width: 320px; background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 10px; box-shadow: 0 8px 28px oklch(0 0 0 / 12%); }
+  .top { height: 316px; display: flex; flex-direction: column; }
+  .top.once { height: 208px; }
+  .presets button { display: flex; width: 100%; justify-content: space-between; align-items: center; height: 32px; border: 0; background: none; color: inherit; font: inherit; font-size: 12px; padding: 0 8px; border-radius: 6px; cursor: pointer; }
+  .presets button:hover { background: var(--accent); }
+  .presets .hint { color: var(--muted-fg); font-family: ui-monospace, monospace; font-size: 11px; }
+  .sep { height: 1px; background: var(--border); margin: 8px 0; }
+  .row { display: flex; align-items: center; gap: 6px; }
+  .lbl { font-size: 12px; font-weight: 500; color: var(--muted-fg); }
+  .title { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; margin-bottom: 8px; }
+  .ico { width: 14px; height: 14px; color: var(--scheduled); flex: none; }
+  .seg { display: grid; gap: 2px; background: var(--muted); padding: 2px; border-radius: 6px; flex: 1; }
+  .seg button { height: 24px; border: 0; border-radius: 5px; background: none; color: var(--muted-fg); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
+  .seg button:hover { color: var(--fg); }
+  .seg button[aria-pressed="true"] { background: var(--card); color: var(--fg); font-weight: 600; box-shadow: 0 1px 2px oklch(0 0 0 / 10%); }
+  .num { display: flex; align-items: center; height: 28px; border: 1px solid var(--input); border-radius: 6px; overflow: hidden; }
+  .num button { width: 22px; height: 100%; border: 0; background: none; color: var(--muted-fg); cursor: pointer; font-size: 14px; }
+  .num button:hover { background: var(--accent); color: var(--fg); }
+  .num input { width: 34px; height: 100%; border: 0; border-left: 1px solid var(--input); border-right: 1px solid var(--input); text-align: center; background: none; color: inherit; font: 12px ui-monospace, monospace; }
+  .field { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+  .days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+  .days button, .chip { height: 26px; border: 1px solid var(--input); border-radius: 6px; background: none; color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
+  .days button[aria-pressed="true"] { background: var(--primary); color: var(--primary-fg); border-color: var(--primary); font-weight: 600; }
+  .check { display: flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer; user-select: none; }
+  .check input { margin: 0; accent-color: var(--scheduled); }
+  .time { width: 56px; height: 26px; border: 1px solid var(--input); border-radius: 6px; background: none; color: inherit; text-align: center; font: 12px ui-monospace, monospace; }
+  .time:disabled, select:disabled { opacity: .4; }
+  select, .date { height: 26px; border: 1px solid var(--input); border-radius: 6px; background: var(--card); color: inherit; font: inherit; font-size: 12px; padding: 0 4px; }
+  .muted { color: var(--muted-fg); font-size: 11px; }
+  .preview { margin-top: auto; background: var(--muted); border-radius: 6px; padding: 6px 8px; font-size: 12px; }
+  .preview b { display: block; font-weight: 600; }
+  .preview .muted { display: block; }
+  .bottom .datebox { display: flex; align-items: center; height: 28px; border: 1px solid var(--input); border-radius: 6px; flex: 1; overflow: hidden; }
+  .bottom .datebox button { width: 24px; height: 100%; border: 0; background: none; color: var(--muted-fg); cursor: pointer; }
+  .bottom .datebox span { flex: 1; text-align: center; font-size: 12px; }
+  .loop-btn { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 6px; border: 0; border-radius: 6px; background: none; color: var(--muted-fg); font: inherit; font-size: 12px; cursor: pointer; }
+  .loop-btn:hover { background: var(--accent); color: var(--fg); }
+  .loop-btn[aria-pressed="true"] { color: var(--scheduled); background: color-mix(in oklch, var(--scheduled) 12%, transparent); font-weight: 600; }
+  .ok { height: 28px; padding: 0 12px; border: 0; border-radius: 6px; background: var(--primary); color: var(--primary-fg); font: inherit; font-size: 12px; cursor: pointer; }
+  .ok:disabled { opacity: .4; cursor: default; }
+  .side h2 { font-size: 14px; margin: 0 0 8px; }
+  .side section { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin-bottom: 16px; }
+  .side ul { margin: 0; padding-left: 18px; }
+  .side li { margin: 3px 0; }
+  .eg { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 12px; }
+  .eg code { font: 11px ui-monospace, monospace; color: var(--muted-fg); }
+  .q { counter-reset: q; list-style: none; padding: 0 !important; }
+  .q li { margin: 8px 0; }
+  .rowline { display: flex; align-items: center; gap: 8px; height: 32px; border-bottom: 1px solid var(--border); font-size: 12px; }
+  .rowline:last-child { border: 0; }
+  .pill { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border-radius: 6px; background: var(--muted); color: var(--muted-fg); font: 11px ui-monospace, monospace; }
+  .err { color: var(--danger); }
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <h1>循环规则弹层预览</h1>
+    <p class="lead">左边是设置定时的弹层，可以直接点。打开「循环」后上方换成循环面板。右边是说明、同一规则在别处的写法和需要你定的几项。只是样式预览，数据不会保存。</p>
+  </header>
+
+  <div>
+    <div class="pop" id="pop">
+      <div class="top" id="top"></div>
+      <div class="sep"></div>
+      <div class="bottom">
+        <div class="row" style="justify-content: space-between; margin-bottom: 6px">
+          <span class="lbl" id="bottomLabel">自定义时间</span>
+          <button class="loop-btn" id="loopBtn" aria-pressed="true">
+            <svg class="ico" style="color: currentColor" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>
+            循环
+          </button>
+        </div>
+        <div class="row">
+          <div class="datebox">
+            <button id="prevDay" aria-label="前一天">‹</button>
+            <span id="dayText"></span>
+            <button id="nextDay" aria-label="后一天">›</button>
+          </div>
+          <input class="time" id="clock" value="09:00" aria-label="时间（24 小时制）" />
+        </div>
+        <div class="row" style="justify-content: flex-end; margin-top: 8px">
+          <span class="muted" id="status"></span>
+          <button class="ok" id="ok">确定</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="side">
+    <section>
+      <h2>这一版改了什么</h2>
+      <ul>
+        <li>「每 N 个单位」：单位是小时、天、周、月，数字可以填也可以点 − / ＋。</li>
+        <li>小时可以「只在某段时间」，避免夜里提醒；天可以「只在工作日」。</li>
+        <li>周可以多选星期几；月可以选几号、最后一天、第几个周几。</li>
+        <li>结束：永不 / 到某天 / 共几次。到了就在完成最后一轮时真正完成。</li>
+        <li>从哪里算：按日程（固定节奏）或按完成时间（完成后再过 N 个单位）。</li>
+        <li>底部预览写出规则和接下来 3 次的时间。</li>
+        <li>弹层宽 320px；打开循环后上方区域固定高度，切换单位不会跳。</li>
+      </ul>
+    </section>
+    <section>
+      <h2>同一规则在别处的写法</h2>
+      <div class="eg" id="elsewhere"></div>
+    </section>
+    <section>
+      <h2>队列和详情里的样子</h2>
+      <div id="rows"></div>
+    </section>
+    <section>
+      <h2>需要你定的</h2>
+      <ol class="q" style="padding-left: 18px !important; list-style: decimal">
+        <li><b>单位</b>：小时 / 天 / 周 / 月够不够？推荐不加「年」（用每 12 个月）、不加「分钟」（最短每小时，免得刷屏）。</li>
+        <li><b>结束条件</b>（永不 / 到某天 / 共几次）：推荐做。</li>
+        <li><b>按完成时间算</b>：推荐做，适合「做完才算数」的事。</li>
+        <li><b>小时的「只在某段时间」</b>：推荐做。</li>
+        <li><b>每月的「最后一天」「第几个周几」</b>：推荐做。</li>
+        <li><b>样式</b>：面板布局、宽度、预览框的写法有没有要改的。</li>
+      </ol>
+    </section>
+  </div>
+</div>
+
+<script>
+const WD = ["一", "二", "三", "四", "五", "六", "日"];
+const UNITS = [["hour", "小时"], ["day", "天"], ["week", "周"], ["month", "月"]];
+const MAX = { hour: 23, day: 99, week: 52, month: 12 };
+const pad = (n) => String(n).padStart(2, "0");
+const now = new Date();
+const midnight = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+const wd = (d) => (d.getDay() === 0 ? 7 : d.getDay());
+
+const s = {
+  loop: true, n: 1, unit: "week", day: midnight(new Date(now.getTime() + 86400000)), clock: "09:00",
+  window: false, from: "09:00", to: "18:00", workdays: false, weekdays: [],
+  monthMode: "date", nth: 3, nthDay: 5, end: "never", until: "", count: 10, after: "schedule",
+};
+s.weekdays = [wd(s.day)];
+s.until = (() => { const d = new Date(s.day); d.setMonth(d.getMonth() + 3); return d.toISOString().slice(0, 10); })();
+
+function parseClock(t) {
+  const m = /^(\d{1,2})[:：]?(\d{2})?$/.exec(t.trim());
+  if (!m) return null;
+  const h = +m[1], mi = m[2] ? +m[2] : 0;
+  return h < 24 && mi < 60 ? [h, mi] : null;
+}
+function dayText(d) {
+  const off = Math.round((midnight(d) - midnight(now)) / 86400000);
+  const date = `${d.getMonth() + 1}月${d.getDate()}日`;
+  return off >= 0 && off < 3 ? `${["今天", "明天", "后天"][off]} ${date}` : `${date} 周${WD[wd(d) - 1]}`;
+}
+function fmt(t) {
+  const d = new Date(t);
+  const off = Math.round((midnight(d) - midnight(now)) / 86400000);
+  const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  if (off === 0) return `今天 ${hm}`;
+  if (off === 1) return `明天 ${hm}`;
+  return `${d.getMonth() + 1}月${d.getDate()}日 周${WD[wd(d) - 1]} ${hm}`;
+}
+function short(t) { const d = new Date(t); return `${d.getMonth() + 1}月${d.getDate()}日${s.unit === "hour" ? " " + pad(d.getHours()) + ":" + pad(d.getMinutes()) : ""}`; }
+
+function nthWeekday(y, m, n, day) {
+  if (n > 0) {
+    const first = new Date(y, m, 1);
+    const off = (day - wd(first) + 7) % 7;
+    const d = 1 + off + (n - 1) * 7;
+    return d <= new Date(y, m + 1, 0).getDate() ? d : 0;
+  }
+  const lastD = new Date(y, m + 1, 0);
+  return lastD.getDate() - ((wd(lastD) - day + 7) % 7);
+}
+
+/** The times the rule comes back, from its start, at most k, after `after`. */
+function occurrences(k, after) {
+  const c = parseClock(s.clock);
+  if (!c) return [];
+  const start = new Date(s.day.getFullYear(), s.day.getMonth(), s.day.getDate(), c[0], c[1]);
+  const out = [];
+  const until = s.end === "until" ? new Date(s.until + "T23:59:59").getTime() : Infinity;
+  const limit = s.end === "count" ? s.count : Infinity;
+  let seen = 0;
+  const push = (t) => {
+    if (t < start.getTime()) return true;
+    if (t > until || seen >= limit) return false;
+    seen++;
+    if (t > after) out.push(t);
+    return out.length < k;
+  };
+  const inWindow = (d) => {
+    if (!s.window) return true;
+    const f = parseClock(s.from), t = parseClock(s.to);
+    if (!f || !t) return true;
+    const m = d.getHours() * 60 + d.getMinutes();
+    return m >= f[0] * 60 + f[1] && m <= t[0] * 60 + t[1];
+  };
+  for (let i = 0; i < 5000; i++) {
+    let times = [];
+    if (s.unit === "hour") {
+      const d = new Date(start.getTime() + i * s.n * 3600000);
+      if (inWindow(d)) times = [d.getTime()];
+    } else if (s.unit === "day") {
+      const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i * s.n, c[0], c[1]);
+      if (!s.workdays || wd(d) <= 5) times = [d.getTime()];
+    } else if (s.unit === "week") {
+      const monday = new Date(start.getFullYear(), start.getMonth(), start.getDate() - (wd(start) - 1) + i * 7 * s.n);
+      times = [...s.weekdays].sort((a, b) => a - b).map((w) => new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + w - 1, c[0], c[1]).getTime());
+    } else {
+      const y = start.getFullYear(), m = start.getMonth() + i * s.n;
+      const last = new Date(y, m + 1, 0).getDate();
+      let d = s.monthMode === "date" ? Math.min(s.day.getDate(), last) : s.monthMode === "last" ? last : nthWeekday(y, m, s.nth, s.nthDay);
+      if (d) times = [new Date(y, m, d, c[0], c[1]).getTime()];
+    }
+    for (const t of times) if (!push(t)) return out;
+  }
+  return out;
+}
+
+function label() {
+  const c = s.clock;
+  const every = (u) => (s.n === 1 ? `每${u}` : `每 ${s.n} ${u}`);
+  let text = "";
+  if (s.after === "done") {
+    text = `完成后过 ${s.n} ${{ hour: "小时", day: "天", week: "周", month: "个月" }[s.unit]}${s.unit === "hour" ? "" : " " + c}`;
+  } else if (s.unit === "hour") {
+    text = `${every("小时")}${s.n === 1 ? "" : ""}，从 ${c} 起${s.window ? `，只在 ${s.from}–${s.to}` : ""}`;
+  } else if (s.unit === "day") {
+    text = s.workdays ? `${s.n === 1 ? "工作日" : `每 ${s.n} 天的工作日`} ${c}` : `${every("天")} ${c}`;
+  } else if (s.unit === "week") {
+    const days = [...s.weekdays].sort((a, b) => a - b).map((w) => "周" + WD[w - 1]).join("、");
+    text = `${s.n === 1 ? "每" : `每 ${s.n} 周的`}${days} ${c}`;
+  } else {
+    const which = s.monthMode === "date" ? `${s.day.getDate()} 号` : s.monthMode === "last" ? "最后一天" : `${s.nth === -1 ? "最后一个" : `第 ${s.nth} 个`}周${WD[s.nthDay - 1]}`;
+    text = `${s.n === 1 ? "每月" : `每 ${s.n} 个月的`}${which} ${c}`;
+  }
+  if (s.end === "until") text += `，到 ${s.until.replace(/^(\d+)-0?(\d+)-0?(\d+)$/, "$1年$2月$3日")}`;
+  if (s.end === "count") text += `，共 ${s.count} 次`;
+  return text;
+}
+
+function rrule() {
+  const c = parseClock(s.clock) || [9, 0];
+  const parts = [`FREQ=${{ hour: "HOURLY", day: "DAILY", week: "WEEKLY", month: "MONTHLY" }[s.unit]}`];
+  if (s.n > 1) parts.push(`INTERVAL=${s.n}`);
+  const BY = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"];
+  if (s.after === "done") parts.push("X-AFTER=DONE");
+  else if (s.unit === "hour" && s.window) parts.push(`X-WINDOW=${s.from}-${s.to}`);
+  else if (s.unit === "day" && s.workdays) parts.push("BYDAY=MO,TU,WE,TH,FR");
+  else if (s.unit === "week") parts.push(`BYDAY=${[...s.weekdays].sort((a, b) => a - b).map((w) => BY[w - 1]).join(",")}`);
+  else if (s.unit === "month") parts.push(s.monthMode === "date" ? `BYMONTHDAY=${s.day.getDate()}` : s.monthMode === "last" ? "BYMONTHDAY=-1" : `BYDAY=${s.nth}${BY[s.nthDay - 1]}`);
+  if (s.unit !== "hour") parts.push(`BYHOUR=${c[0]};BYMINUTE=${c[1]}`);
+  if (s.end === "until") parts.push(`UNTIL=${s.until.replaceAll("-", "")}`);
+  if (s.end === "count") parts.push(`COUNT=${s.count}`);
+  return parts.join(";");
+}
+
+function shorthand() {
+  const u = { hour: "h", day: "d", week: "w", month: "m" }[s.unit];
+  let x = `every:${s.n}${u}`;
+  if (s.after !== "done") {
+    if (s.unit === "week") x += ":" + [...s.weekdays].sort((a, b) => a - b).join(",");
+    if (s.unit === "day" && s.workdays) x += ":workdays";
+    if (s.unit === "month") x += ":" + (s.monthMode === "date" ? s.day.getDate() : s.monthMode === "last" ? "last" : `${s.nth === -1 ? "last" : s.nth}${["mon", "tue", "wed", "thu", "fri", "sat", "sun"][s.nthDay - 1]}`);
+    if (s.unit === "hour" && s.window) x += `:${s.from}-${s.to}`;
+  }
+  x += `@${s.clock}`;
+  if (s.after === "done") x += " after-done";
+  if (s.end === "until") x += ` until:${s.until}`;
+  if (s.end === "count") x += ` count:${s.count}`;
+  return x;
+}
+
+const h = (html) => { const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content.firstElementChild; };
+const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+function seg(items, value, key) {
+  return `<div class="seg" style="grid-template-columns: repeat(${items.length}, 1fr)">${items
+    .map(([v, l]) => `<button data-set="${key}" data-val="${v}" aria-pressed="${String(value) === String(v)}">${l}</button>`)
+    .join("")}</div>`;
+}
+
+function render() {
+  const top = document.getElementById("top");
+  top.className = "top" + (s.loop ? "" : " once");
+  document.getElementById("loopBtn").setAttribute("aria-pressed", s.loop);
+  document.getElementById("bottomLabel").textContent = s.loop ? (s.unit === "hour" ? "从哪天开始、第一次几点" : "从哪天开始、几点提醒") : "自定义时间";
+  document.getElementById("dayText").textContent = dayText(s.day);
+  const c = parseClock(s.clock);
+  const status = document.getElementById("status");
+  const okBtn = document.getElementById("ok");
+
+  if (!s.loop) {
+    const presets = [["15 分钟后", ""], ["1 小时后", ""], ["今天 18:00", ""], ["今天 20:00", ""], ["明天 09:00", ""], ["下周一 09:00", ""]];
+    top.innerHTML = `<div class="presets">${presets.map(([l]) => `<button><span>⏰ ${l}</span><span class="hint">${l.includes("后") ? "" : ""}</span></button>`).join("")}</div>`;
+    const at = c ? new Date(s.day.getFullYear(), s.day.getMonth(), s.day.getDate(), c[0], c[1]).getTime() : 0;
+    status.className = "muted" + (!c || at <= Date.now() ? " err" : "");
+    status.textContent = !c ? "时间格式如 18:30" : at <= Date.now() ? "这个时间已过" : fmt(at);
+    okBtn.disabled = !c || at <= Date.now();
+    renderSide(null);
+    return;
+  }
+
+  let detail = "";
+  const off = s.after === "done";
+  if (s.unit === "hour") {
+    detail = `<label class="check"><input type="checkbox" data-check="window" ${s.window ? "checked" : ""} ${off ? "disabled" : ""}/>只在这段时间</label>
+      <div class="row"><input class="time" data-text="from" value="${esc(s.from)}" ${s.window && !off ? "" : "disabled"}/><span class="muted">到</span><input class="time" data-text="to" value="${esc(s.to)}" ${s.window && !off ? "" : "disabled"}/><span class="muted">段外的跳过</span></div>`;
+  } else if (s.unit === "day") {
+    detail = `<label class="check"><input type="checkbox" data-check="workdays" ${s.workdays ? "checked" : ""} ${off ? "disabled" : ""}/>只在工作日（周一到周五）</label>`;
+  } else if (s.unit === "week") {
+    detail = `<div class="days" ${off ? 'style="opacity:.4;pointer-events:none"' : ""}>${WD.map((n, i) => `<button data-wd="${i + 1}" aria-pressed="${s.weekdays.includes(i + 1)}">${n}</button>`).join("")}</div>`;
+  } else {
+    detail = `<div ${off ? 'style="opacity:.4;pointer-events:none"' : ""}>${seg([["date", `${s.day.getDate()} 号`], ["last", "最后一天"], ["nth", "第几个周几"]], s.monthMode, "monthMode")}
+      ${s.monthMode === "nth" ? `<div class="row" style="margin-top:6px"><select data-sel="nth">${[[1, "第 1 个"], [2, "第 2 个"], [3, "第 3 个"], [4, "第 4 个"], [-1, "最后一个"]].map(([v, l]) => `<option value="${v}" ${s.nth === v ? "selected" : ""}>${l}</option>`).join("")}</select><select data-sel="nthDay">${WD.map((n, i) => `<option value="${i + 1}" ${s.nthDay === i + 1 ? "selected" : ""}>周${n}</option>`).join("")}</select></div>` : s.monthMode === "date" && s.day.getDate() > 28 ? `<div class="muted" style="margin-top:4px">没有这一天的月份用月末。改下面的日期换一天。</div>` : `<div class="muted" style="margin-top:4px">${s.monthMode === "date" ? "改下面的日期换一天。" : "每个月的最后一天。"}</div>`}</div>`;
+  }
+
+  let endField = "";
+  if (s.end === "until") endField = `<input type="date" class="date" data-text="until" value="${esc(s.until)}" />`;
+  if (s.end === "count") endField = `<div class="num"><button data-step="count" data-by="-1">−</button><input data-num="count" value="${s.count}"/><button data-step="count" data-by="1">＋</button></div><span class="muted">次</span>`;
+
+  const weeklyEmpty = s.unit === "week" && !off && s.weekdays.length === 0;
+  const occ = weeklyEmpty ? [] : off ? [] : occurrences(3, Date.now());
+  const labelText = weeklyEmpty ? "至少选一天" : label();
+  let nextText;
+  if (off) {
+    const ms = { hour: 3600000, day: 86400000, week: 7 * 86400000 }[s.unit];
+    let t = new Date();
+    if (s.unit === "month") t.setMonth(t.getMonth() + s.n); else t = new Date(t.getTime() + s.n * ms);
+    if (s.unit !== "hour" && c) t.setHours(c[0], c[1], 0, 0);
+    nextText = `第一次 ${c ? fmt(new Date(s.day.getFullYear(), s.day.getMonth(), s.day.getDate(), c[0], c[1]).getTime()) : "—"}；假如现在完成，下次 ${fmt(t.getTime())}`;
+  } else if (occ.length === 0) {
+    nextText = weeklyEmpty ? "选好星期几后显示下次时间" : "按这个结束条件，不会再提醒";
+  } else {
+    nextText = `下次 ${fmt(occ[0])}${occ.length > 1 ? `，之后 ${occ.slice(1).map(short).join("、")}` : ""}`;
+  }
+
+  top.innerHTML = `
+    <div class="title"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>循环</div>
+    <div class="row"><span class="lbl" style="width:30px">每</span>
+      <div class="num"><button data-step="n" data-by="-1" aria-label="减一">−</button><input data-num="n" value="${s.n}" aria-label="间隔"/><button data-step="n" data-by="1" aria-label="加一">＋</button></div>
+      ${seg(UNITS, s.unit, "unit")}
+    </div>
+    <div class="field" style="min-height:62px">${detail}</div>
+    <div class="row" style="margin-top:10px"><span class="lbl" style="width:30px">结束</span>${seg([["never", "永不"], ["until", "到某天"], ["count", "共几次"]], s.end, "end")}</div>
+    <div class="row" style="margin-top:6px; min-height:28px; padding-left:36px">${endField}</div>
+    <div class="row" style="margin-top:6px"><span class="lbl" style="width:30px">算法</span>${seg([["schedule", "按日程"], ["done", "按完成时间"]], s.after, "after")}</div>
+    <div class="preview"><b class="${weeklyEmpty ? "err" : ""}">${esc(labelText)}</b><span class="muted">${esc(nextText)}</span></div>`;
+
+  status.className = "muted" + (!c ? " err" : "");
+  status.textContent = !c ? "时间格式如 18:30" : off ? "" : occ[0] ? fmt(occ[0]) : "";
+  okBtn.disabled = !c || weeklyEmpty || (!off && occ.length === 0);
+  renderSide(weeklyEmpty ? null : labelText);
+}
+
+function renderSide(text) {
+  const el = document.getElementById("elsewhere");
+  const rows = document.getElementById("rows");
+  if (!text) {
+    el.innerHTML = `<span class="muted">打开循环并选好后显示。</span>`;
+    rows.innerHTML = "";
+    return;
+  }
+  el.innerHTML = `
+    <span>界面说明</span><span>${esc(text)}</span>
+    <span>CLI 简写</span><code>--repeat "${esc(shorthand())}"</code>
+    <span>MCP / 存法</span><code>${esc(rrule())}</code>`;
+  rows.innerHTML = `
+    <div class="rowline"><span>○</span><span style="flex:1">检查依赖更新</span><span class="pill">⏰ 明天 09:00 ⟳</span></div>
+    <div class="rowline"><span class="muted" style="width:46px">循环</span><span style="flex:1">${esc(text)}</span><span class="muted">已完成 3 轮${s.end === "count" ? ` / 共 ${s.count} 次` : ""}</span></div>`;
+}
+
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  if (b.id === "loopBtn") { s.loop = !s.loop; }
+  else if (b.id === "prevDay") { const d = new Date(s.day); d.setDate(d.getDate() - 1); if (d >= midnight(now)) s.day = d; }
+  else if (b.id === "nextDay") { const d = new Date(s.day); d.setDate(d.getDate() + 1); s.day = d; }
+  else if (b.dataset.set) { const v = b.dataset.val; s[b.dataset.set] = v; if (b.dataset.set === "unit") s.n = Math.min(s.n, MAX[v]); }
+  else if (b.dataset.wd) { const d = +b.dataset.wd; s.weekdays = s.weekdays.includes(d) ? s.weekdays.filter((x) => x !== d) : [...s.weekdays, d]; }
+  else if (b.dataset.step) {
+    const k = b.dataset.step, by = +b.dataset.by;
+    s[k] = Math.max(1, Math.min(k === "n" ? MAX[s.unit] : 999, s[k] + by));
+  } else if (b.id === "ok") { alert("预览：这里会保存「" + (s.loop ? label() : "单次定时") + "」"); return; }
+  else return;
+  render();
+});
+document.addEventListener("change", (e) => {
+  const t = e.target;
+  if (t.dataset.check) s[t.dataset.check] = t.checked;
+  else if (t.dataset.sel) s[t.dataset.sel] = +t.value;
+  else if (t.dataset.text) s[t.dataset.text] = t.value;
+  else if (t.dataset.num) { const v = parseInt(t.value, 10); if (v > 0) s[t.dataset.num] = Math.min(t.dataset.num === "n" ? MAX[s.unit] : 999, v); }
+  else if (t.id === "clock") s.clock = t.value;
+  else return;
+  render();
+});
+render();
+</script>
+</body>
+</html>

@@ -85,7 +85,61 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	if err := s.once(keyRepeatRules, s.rewriteRepeats); err != nil {
+		db.Close()
+		return nil, err
+	}
 	return s, nil
+}
+
+// keyRepeatRules marks a database whose repeats of 0.14.0 were rewritten
+// as RRULE, once.
+const keyRepeatRules = "repeatRulesRewritten"
+
+// rewriteRepeats rewrites the repeats kept in another form than RRULE, of
+// items and of the trash, starting when they are due (or now).
+func (s *Store) rewriteRepeats() error {
+	return s.inTx(func(tx *sql.Tx) error {
+		for _, table := range []string{"items", "trash"} {
+			rows, err := tx.Query(`SELECT id, repeat_rule, COALESCE(scheduled_at, 0) FROM ` + table + `
+				WHERE repeat_rule IS NOT NULL AND repeat_rule NOT LIKE 'FREQ=%'`)
+			if err != nil {
+				return err
+			}
+			type old struct {
+				id   int64
+				rule string
+				at   int64
+			}
+			var olds []old
+			for rows.Next() {
+				var o old
+				if err := rows.Scan(&o.id, &o.rule, &o.at); err != nil {
+					rows.Close()
+					return err
+				}
+				olds = append(olds, o)
+			}
+			rows.Close()
+			if err := rows.Err(); err != nil {
+				return err
+			}
+			for _, o := range olds {
+				at := time.UnixMilli(o.at)
+				if o.at == 0 {
+					at = s.now()
+				}
+				var rule any // one it cannot read goes: the item is due once
+				if r, err := ParseRepeat(o.rule, at); err == nil {
+					rule = r.String()
+				}
+				if _, err := tx.Exec(`UPDATE `+table+` SET repeat_rule = ? WHERE id = ?`, rule, o.id); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
 }
 
 // keyDoingByStart marks a database whose trees doing were put in the order
@@ -158,7 +212,7 @@ func (s *Store) millis() int64 { return s.now().UnixMilli() }
 
 // schemaVersion is the structure this code reads and writes, kept in the
 // database's user_version.
-const schemaVersion = 15
+const schemaVersion = 16
 
 // migrations[v] brings a database from version v to v+1.
 var migrations = []string{
@@ -454,6 +508,12 @@ CREATE TABLE item_rounds (
 CREATE INDEX item_rounds_by_item ON item_rounds (item_id, done_at);
 ALTER TABLE trash ADD COLUMN repeat_rule TEXT;
 ALTER TABLE trash ADD COLUMN rounds TEXT NOT NULL DEFAULT '[]';`,
+
+	// 15: repeats become every N hours, days, weeks or months, kept as
+	// RRULE (see Repeat); the rules of version 15 are rewritten once the
+	// migrations ran (see rewriteRepeats). The version tells the apps that
+	// cannot read them not to open the file.
+	`CREATE INDEX items_recurring ON items (id) WHERE repeat_rule IS NOT NULL;`,
 }
 
 // rebuilds are the migrations that build anew a table others refer to.

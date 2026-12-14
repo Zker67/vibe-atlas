@@ -322,7 +322,11 @@ func (s *Store) insertItem(tx *sql.Tx, in NewItem) (int64, error) {
 		if err != nil {
 			return 0, err
 		}
-		in.ScheduledAt = repeatFirst(rule, in.ScheduledAt, now)
+		first := rule.First(time.UnixMilli(in.ScheduledAt), time.UnixMilli(now))
+		if first.IsZero() {
+			return 0, userErr("按这个结束条件，不会再提醒了")
+		}
+		in.ScheduledAt = first.UnixMilli()
 		repeat = rule.String()
 	}
 	_, err = tx.Exec(`INSERT INTO items (id, project_id, parent_id, module_id, type, status, title, note, deeplink, sort_order, created_at, started_at, done_at, scheduled_at, repeat_rule, updated_at)
@@ -507,6 +511,13 @@ func (s *Store) SetItemStatus(id int64, status ItemStatus) (Item, error) {
 				return err
 			}
 			if it.Status == StatusDone {
+				// A recurring item that ended is an item like any other once
+				// taken out of done.
+				if it.Repeat != "" {
+					if _, err := tx.Exec(`UPDATE items SET repeat_rule = NULL WHERE id = ?`, id); err != nil {
+						return err
+					}
+				}
 				return uncarryDone(tx, id, now)
 			}
 		}
@@ -527,7 +538,7 @@ func (s *Store) ReopenItem(id int64) (Item, error) {
 			return nil
 		}
 		now := s.millis()
-		_, err := tx.Exec(`UPDATE items SET status = `+reopenedStatus+`, done_at = NULL, done_with = NULL, updated_at = ? WHERE id = ?`, now, id)
+		_, err := tx.Exec(`UPDATE items SET status = `+reopenedStatus+`, done_at = NULL, done_with = NULL, repeat_rule = NULL, updated_at = ? WHERE id = ?`, now, id)
 		if err != nil {
 			return err
 		}

@@ -645,6 +645,11 @@ export interface Round {
 export interface Rounds {
   /** Total is how many there are. */
   total: number;
+  /**
+   * ThisRule is how many of them the rule it has now counts: those due
+   * since that rule started, as its COUNT takes them.
+   */
+  thisRule: number;
   /** Recent are the last ones, the last done first, at most roundsRecent. */
   recent: Round[];
 }

@@ -74,7 +74,7 @@ var options = map[string]option{
 	"cursor":              {"cursor", "游标", "上一页返回的 nextCursor"},
 	"title":               {"title", "标题", "新的改进点标题"},
 	"scheduled-at":        {"scheduledAt", "时间", "定时提醒，ISO 8601、本地日期时间或毫秒时间戳"},
-	"repeat":              {"repeat", "规则", "循环定时，搭配 scheduled 和 --scheduled-at：daily、weekdays、weekly:1,4（1–7 是周一到周日）、monthly:15，可加 @09:00；off 取消循环，不填时保留原来的循环"},
+	"repeat":              {"repeat", "规则", "循环定时，搭配 scheduled 和 --scheduled-at：every:2d、every:3h（every:2h:09:00-18:00 限时段）、every:1d:workdays、every:2w:1,4、every:1m:15、every:1m:last、every:1m:3fri，可加 @09:00，空格后可跟 until:2027-03-01、count:10、after-done；也收 RRULE。off 取消循环，不填时保留原来的循环"},
 	"parent":              {"parent", "ID", "放到已有改进点下面"},
 	"create-module":       {"createModule", "", "指定的模块不存在时创建"},
 	"allow-duplicate":     {"allowDuplicate", "", "确认需要另一条同名改进点时使用"},

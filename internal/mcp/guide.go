@@ -17,7 +17,7 @@ const Instructions = `Vibe Atlas 是一个人用的本地项目管理中枢：�
 
 结构：组织 → 项目（每个组织还有一个「杂务」）→ 模块 → 改进点（可以有子改进点，层数不限；改进点之间可以有「前置」，表示先后）。
 改进点的类型：improve 改进 / bug / feature 新需求。状态：todo 待办 / scheduled 定时 / doing 进行中 / done 完成。
-定时可以循环（repeat，如 weekly:1,4@09:00）：循环的改进点标为完成只完成这一轮，会回到定时、排到下一次。
+定时可以循环（repeat：每 N 小时 / 天 / 周 / 月，如 every:2w:1,4@09:00）：循环的改进点标为完成只完成这一轮，会回到定时、排到下一次，到了结束条件才真正完成。
 项目的阶段（stage）和改进点的状态（status）是两回事：planning 立项中 / developing 开发中 / testing 测试中 / live 上线中 / paused 搁置中 / finished 完结。
 
 使用规矩：

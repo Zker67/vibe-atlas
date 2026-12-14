@@ -55,7 +55,7 @@ vibe-atlas wrap-up
 ```powershell
 vibe-atlas item status 128 doing
 vibe-atlas item status 128 scheduled --scheduled-at "2027-01-15 10:00"
-vibe-atlas item status 128 scheduled --scheduled-at "2027-01-18 09:00" --repeat weekly:1,4
+vibe-atlas item status 128 scheduled --scheduled-at "2027-01-18 09:00" --repeat "every:2w:1,4 count:10"
 vibe-atlas item status 128,129 done
 vibe-atlas item status 128 reopen
 vibe-atlas module add "导航"
@@ -86,7 +86,7 @@ Get-Content -Raw -Encoding utf8 ./note.md | vibe-atlas item note 128 --replace -
 
 新建一次最多 50 条，使用 [create_items 的条目字段](../internal/mcp/tools_write.go)。`parentInBatch` 指向本批的第几条，从 1 开始，父项要在子项之前。批量里有相同未完成标题时整批拒绝。`item status` 按条执行，可能部分成功。
 
-`--repeat` 让定时循环，要和 `scheduled`、`--scheduled-at` 一起用：`daily`、`weekdays`、`weekly:1,4`（1–7 是周一到周日）、`monthly:15`，可加 `@09:00`，省略的部分取自 `--scheduled-at`；`off` 取消循环，不填时保留原来的循环。循环的条目标为 `done` 只完成这一轮，结果里的 `rounds` 写明下次时间；列表里循环的条目写「· 循环 每周一、周四 09:00」。
+`--repeat` 让定时循环，要和 `scheduled`、`--scheduled-at` 一起用：`every:2d`（每 2 天）、`every:3h`（每 3 小时，`every:3h:09:00-18:00` 只在这段时间）、`every:1d:workdays`（工作日）、`every:2w:1,4`（每 2 周的周一和周四，1–7 是周一到周日）、`every:1m:15`（每月 15 号）、`every:1m:last`（每月最后一天）、`every:1m:3fri`（每月第 3 个周五，`lastfri` 是最后一个），可加 `@09:00`；后面可以跟 `until:2027-03-01`、`count:10`、`after-done`（按完成时间算），用空格隔开。也收 iCalendar RRULE（`FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TH`）和 0.14.0 的 `daily`、`weekdays`、`weekly:1,4`、`monthly:15`。省略的部分取自 `--scheduled-at`；`off` 取消循环，不填时保留原来的循环。循环的条目标为 `done` 只完成这一轮，结果里的 `rounds` 写明下次时间，最后一轮写明循环结束；列表里循环的条目写「· 循环 每 2 周的周一、周四 09:00，共 10 次」。
 
 ## 会话与错误
 

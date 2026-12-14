@@ -1519,7 +1519,8 @@ function RowTime({ item }: { item: Item }) {
     text = formatTime(item.doneAt, now);
   }
   if (!text) return null;
-  const rule = item.repeat ? repeatLabel(item.repeat) : "";
+  // Done, a recurring item finished its last round: its rule is not shown on the row.
+  const rule = item.repeat && item.status !== "done" ? repeatLabel(item.repeat) : "";
   return (
     <span className="meta-mono inline-flex shrink-0 items-center gap-1 text-muted-foreground" title={rule ? `循环：${rule}` : undefined}>
       {text}
@@ -1566,7 +1567,7 @@ function RowActions({ item, shown }: { item: Item; shown: boolean }) {
         </SnoozeMenu>
       )}
       <IconButton
-        label={item.repeat ? "完成这一轮" : "标为完成"}
+        label={item.repeat && item.status !== "done" ? "完成这一轮" : "标为完成"}
         shortcut="D"
         size="icon-xs"
         onClick={(e) => {

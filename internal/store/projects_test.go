@@ -437,6 +437,7 @@ func TestOpenUpgradesVersion9(t *testing.T) {
 	delete(after, "ai_changes_by_agent_session")
 	delete(after, "item_rounds")
 	delete(after, "item_rounds_by_item")
+	delete(after, "items_recurring") // migration 15
 	if !maps.Equal(before, after) {
 		t.Fatalf("shape before %v, after %v", before, after)
 	}

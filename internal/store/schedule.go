@@ -86,6 +86,9 @@ func (s *Store) scheduleTx(at int64, repeat *string) func(tx *sql.Tx, it Item) e
 	return func(tx *sql.Tx, it Item) error {
 		now := s.millis()
 		rule := it.Repeat
+		if it.Status == StatusDone {
+			rule = "" // a repeat that ended does not come back by itself
+		}
 		if repeat != nil {
 			rule = ""
 			if *repeat != "" && *repeat != RepeatOff {
@@ -93,8 +96,12 @@ func (s *Store) scheduleTx(at int64, repeat *string) func(tx *sql.Tx, it Item) e
 				if err != nil {
 					return err
 				}
+				first := r.First(time.UnixMilli(at), time.UnixMilli(now))
+				if first.IsZero() {
+					return userErr("按这个结束条件，不会再提醒了")
+				}
 				rule = r.String()
-				at = repeatFirst(r, at, now)
+				at = first.UnixMilli()
 			}
 		}
 		if _, err := tx.Exec(`UPDATE items SET status = 'scheduled', scheduled_at = ?, reminded_at = NULL, done_at = NULL, done_with = NULL,
@@ -122,6 +129,9 @@ type Round struct {
 type Rounds struct {
 	// Total is how many there are.
 	Total int `json:"total"`
+	// ThisRule is how many of them the rule it has now counts: those due
+	// since that rule started, as its COUNT takes them.
+	ThisRule int `json:"thisRule"`
 	// Recent are the last ones, the last done first, at most roundsRecent.
 	Recent []Round `json:"recent"`
 }
@@ -130,20 +140,33 @@ type Rounds struct {
 const roundsRecent = 10
 
 // completeRoundIn finishes the round of recurring item it, done now: the
-// round is kept, and the item comes back scheduled for the first time of
-// its rule after both its round and now. Finishing early, before the
-// round's time, does not bring the same round back.
+// round is kept, and the item comes back scheduled for its next time (see
+// Repeat.After): on its schedule, the first time after both its round and
+// now, so finishing early does not bring the same round back; counted from
+// done, the interval after now. When the repeat ends there, past its last
+// day or its count of rounds, the item is done, keeping its rule to tell.
 func completeRoundIn(tx *sql.Tx, it Item, now int64) error {
 	rule, err := ParseRepeat(it.Repeat, time.UnixMilli(it.ScheduledAt))
 	if err != nil {
 		return err
 	}
-	next := rule.Next(time.UnixMilli(max(now, it.ScheduledAt)))
-	if next.IsZero() {
-		return userErr("算不出下一次的时间")
-	}
 	if _, err := tx.Exec(`INSERT INTO item_rounds (item_id, due_at, started_at, done_at) VALUES (?, ?, ?, ?)`,
 		it.ID, it.ScheduledAt, it.StartedAt, now); err != nil {
+		return err
+	}
+	next := rule.After(time.UnixMilli(it.ScheduledAt), time.UnixMilli(now))
+	if rule.Count > 0 && !next.IsZero() {
+		n, err := ruleRoundsIn(tx, it.ID, rule)
+		if err != nil {
+			return err
+		}
+		if n >= rule.Count {
+			next = time.Time{}
+		}
+	}
+	if next.IsZero() {
+		_, err = tx.Exec(`UPDATE items SET status = 'done', done_at = ?, done_with = NULL, scheduled_at = NULL, reminded_at = NULL,
+				updated_at = ? WHERE id = ?`, now, now, it.ID)
 		return err
 	}
 	_, err = tx.Exec(`UPDATE items SET status = 'scheduled', scheduled_at = ?, reminded_at = NULL, started_at = NULL, done_at = NULL, done_with = NULL,
@@ -199,10 +222,29 @@ func undoRoundIn(tx *sql.Tx, it Item, roundID int64, r Round, now int64) error {
 
 // ItemRounds returns the rounds item id has done.
 func (s *Store) ItemRounds(id int64) (Rounds, error) {
-	if _, err := s.Item(id); err != nil {
+	it, err := s.Item(id)
+	if err != nil {
 		return Rounds{}, err
 	}
-	return roundsIn(s.conn(), id)
+	out, err := roundsIn(s.conn(), id)
+	if err != nil || it.Repeat == "" {
+		return out, err
+	}
+	if rule, perr := ParseRepeat(it.Repeat, time.UnixMilli(it.ScheduledAt)); perr == nil {
+		out.ThisRule, err = ruleRoundsIn(s.conn(), id, rule)
+	}
+	return out, err
+}
+
+// ruleRoundsIn counts the rounds of item id that rule counts: those due
+// since it started, or not known when.
+func ruleRoundsIn(q interface {
+	QueryRow(query string, args ...any) *sql.Row
+}, id int64, rule Repeat) (int, error) {
+	var n int
+	err := q.QueryRow(`SELECT COUNT(*) FROM item_rounds WHERE item_id = ? AND (due_at >= ? OR due_at = 0)`,
+		id, rule.Start.UnixMilli()).Scan(&n)
+	return n, err
 }
 
 func roundsIn(q interface {

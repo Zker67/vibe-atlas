@@ -1,16 +1,19 @@
 import { useState, type KeyboardEvent, type ReactNode } from "react";
-import { AlarmClock, BellRing, CalendarClock, CalendarDays, ChevronLeft, ChevronRight, Clock, Repeat, X } from "lucide-react";
+import { AlarmClock, BellRing, CalendarClock, CalendarDays, ChevronLeft, ChevronRight, Clock, Minus, Plus, Repeat, X } from "lucide-react";
 import { formatScheduled, fullTime, isItemDue, schedulePresets, scheduledBadge, snoozePresets, useNow } from "@/lib/time";
 import {
-  REPEAT_KINDS,
+  MAX_COUNT,
+  MAX_INTERVAL,
+  REPEAT_UNITS,
   WEEKDAY_NAMES,
-  firstRepeat,
+  defaultRule,
   parseRepeat,
   repeatLabel,
   repeatText,
+  upcoming,
   weekdayOf,
-  type RepeatKind,
   type RepeatRule,
+  type RepeatUnit,
 } from "@/lib/repeat";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -160,90 +163,385 @@ function MiniCalendar({ value, now, onPick }: { value: number; now: number; onPi
   );
 }
 
-/**
- * The repeat options, in the place of the presets at the same height: how
- * often, the weekdays of a weekly repeat, and when it comes next.
- */
-function RepeatOptions({
-  kind,
-  onKind,
-  weekdays,
-  onWeekdays,
-  monthDay,
-  rule,
-  next,
-  now,
+/** A row of buttons, one of them pressed, as the segmented controls of the repeat options. */
+function Segments<T extends string | number>({
+  label,
+  options,
+  value,
+  onChange,
+  disabled = false,
 }: {
-  kind: RepeatKind;
-  onKind(kind: RepeatKind): void;
-  weekdays: number[];
-  onWeekdays(days: number[]): void;
-  monthDay: number;
-  rule: RepeatRule | null;
-  next: number;
-  now: number;
+  label: string;
+  options: { value: T; label: string }[];
+  value: T;
+  onChange(value: T): void;
+  disabled?: boolean;
 }) {
   return (
-    <div className="flex h-full flex-col gap-2 px-1 pt-0.5">
-      <div className="flex items-center gap-1.5 text-xs font-medium">
+    <div
+      role="group"
+      aria-label={label}
+      className={cn("grid min-w-0 flex-1 gap-0.5 rounded-md bg-muted p-0.5", disabled && "pointer-events-none opacity-40")}
+      style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
+    >
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          aria-pressed={value === o.value}
+          disabled={disabled}
+          onClick={() => onChange(o.value)}
+          className={cn(
+            "h-6 truncate rounded-[5px] px-1 text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
+            value === o.value && "bg-background font-medium text-foreground shadow-xs",
+          )}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** A whole number to type or step with − and ＋, kept between min and max. */
+function Stepper({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange(value: number): void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const step = (by: number) => {
+    setDraft(null);
+    onChange(Math.min(max, Math.max(min, value + by)));
+  };
+  return (
+    <div className="flex h-7 shrink-0 items-center overflow-hidden rounded-md border border-input">
+      <button
+        type="button"
+        aria-label="减一"
+        disabled={value <= min}
+        onClick={() => step(-1)}
+        className="grid h-full w-6 place-items-center text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
+      >
+        <Minus className="size-3" />
+      </button>
+      <input
+        type="text"
+        inputMode="numeric"
+        aria-label={label}
+        value={draft ?? String(value)}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          const n = Number(e.target.value.trim());
+          if (Number.isInteger(n) && n >= min && n <= max) onChange(n);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+            e.preventDefault();
+            step(e.key === "ArrowUp" ? 1 : -1);
+          }
+        }}
+        onFocus={(e) => e.currentTarget.select()}
+        onBlur={() => setDraft(null)}
+        className="meta-mono h-full w-9 border-x border-input bg-transparent text-center text-xs focus-visible:outline-none"
+      />
+      <button
+        type="button"
+        aria-label="加一"
+        disabled={value >= max}
+        onClick={() => step(1)}
+        className="grid h-full w-6 place-items-center text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
+      >
+        <Plus className="size-3" />
+      </button>
+    </div>
+  );
+}
+
+/** A 24-hour time of day to type, as the hours' window takes it. */
+function ClockField({ label, value, onChange, disabled }: { label: string; value: string; onChange(text: string): void; disabled: boolean }) {
+  const minutes = parseClock(value);
+  return (
+    <input
+      type="text"
+      inputMode="numeric"
+      aria-label={label}
+      aria-invalid={!disabled && minutes === null}
+      disabled={disabled}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      onFocus={(e) => e.currentTarget.select()}
+      onBlur={() => {
+        if (minutes !== null) onChange(clockText(minutes));
+      }}
+      className="meta-mono h-7 w-14 rounded-md border border-input bg-transparent px-1 text-center text-xs focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-40 aria-invalid:border-destructive"
+    />
+  );
+}
+
+const CHECK_CLASS = "size-3.5 accent-[var(--scheduled)] disabled:opacity-40";
+const UNIT_OPTIONS = REPEAT_UNITS.map((u) => ({ value: u.unit, label: u.label }));
+type MonthMode = "date" | "last" | "nth";
+type EndMode = "never" | "until" | "count";
+const END_OPTIONS: { value: EndMode; label: string }[] = [
+  { value: "never", label: "永不" },
+  { value: "until", label: "到某天" },
+  { value: "count", label: "共几次" },
+];
+const AFTER_OPTIONS: { value: "schedule" | "done"; label: string }[] = [
+  { value: "schedule", label: "按日程" },
+  { value: "done", label: "按完成时间" },
+];
+const NTH_OPTIONS = [
+  { value: 1, label: "第 1 个" },
+  { value: 2, label: "第 2 个" },
+  { value: 3, label: "第 3 个" },
+  { value: 4, label: "第 4 个" },
+  { value: -1, label: "最后一个" },
+];
+const SELECT_CLASS =
+  "h-7 rounded-md border border-input bg-background px-1.5 text-xs focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none";
+
+/** YYYY-MM-DD of a local day. */
+function isoDay(day: number): string {
+  const d = new Date(day);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/** Local midnight of a YYYY-MM-DD day. */
+function fromIsoDay(text: string): number {
+  const [y, m, d] = text.split("-").map(Number);
+  return new Date(y!, m! - 1, d!).getTime();
+}
+
+/** The repeat being set in the picker, everything it can say, whichever unit is shown. */
+interface RepeatDraft {
+  interval: number;
+  unit: RepeatUnit;
+  windowOn: boolean;
+  from: string;
+  to: string;
+  workdays: boolean;
+  weekdays: number[];
+  monthMode: MonthMode;
+  nth: number;
+  nthDay: number;
+  end: EndMode;
+  /** Local midnight of the last day. */
+  until: number;
+  count: number;
+  afterDone: boolean;
+}
+
+/** The draft for a rule set before, or for a new one starting on day. */
+function repeatDraft(current: RepeatRule | null, day: number): RepeatDraft {
+  const date = new Date(day).getDate();
+  const nth = Math.ceil(date / 7);
+  const r = current ?? defaultRule("day");
+  const window = r.window ?? { from: 9 * 60, to: 18 * 60 };
+  return {
+    interval: r.interval,
+    unit: r.unit,
+    windowOn: !!r.window,
+    from: clockText(window.from),
+    to: clockText(window.to),
+    workdays: r.workdays,
+    weekdays: r.weekdays.length ? r.weekdays : [weekdayOf(day)],
+    monthMode: r.nth ? "nth" : r.monthDay === -1 ? "last" : "date",
+    nth: r.nth || (nth > 4 ? -1 : nth),
+    nthDay: r.nthDay || weekdayOf(day),
+    end: r.count ? "count" : r.until ? "until" : "never",
+    until: r.until ? fromIsoDay(r.until) : new Date(new Date(day).getFullYear(), new Date(day).getMonth() + 3, date).getTime(),
+    count: r.count || 10,
+    afterDone: r.afterDone,
+  };
+}
+
+/**
+ * The repeat options, in the place of the presets: every how many of which
+ * unit, what each unit takes, when it ends, whether it counts from when a
+ * round was done, and the rule in words with its next times.
+ */
+function RepeatOptions({
+  draft,
+  onDraft,
+  monthDay,
+  onUntilCalendar,
+  now,
+  preview,
+}: {
+  draft: RepeatDraft;
+  onDraft(patch: Partial<RepeatDraft>): void;
+  /** The day of the month the start day falls on, for 几号. */
+  monthDay: number;
+  onUntilCalendar(): void;
+  now: number;
+  preview: { label: string; next: string; error: boolean };
+}) {
+  const off = draft.afterDone;
+  const { unit } = draft;
+  return (
+    <div className="flex h-full flex-col px-1 pt-0.5">
+      <div className="mb-2 flex items-center gap-1.5 text-xs font-medium">
         <Repeat className="size-3.5 text-scheduled" />
         循环
       </div>
-      <div role="group" aria-label="多久一次" className="grid grid-cols-4 gap-0.5 rounded-md bg-muted p-0.5">
-        {REPEAT_KINDS.map((k) => (
-          <button
-            key={k.kind}
-            type="button"
-            aria-pressed={kind === k.kind}
-            onClick={() => onKind(k.kind)}
-            className={cn(
-              "h-6 rounded-[5px] text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
-              kind === k.kind && "bg-background font-medium text-foreground shadow-xs",
-            )}
-          >
-            {k.label}
-          </button>
-        ))}
+      <div className="flex items-center gap-1.5">
+        <span className="w-7 shrink-0 text-xs font-medium text-muted-foreground">每</span>
+        <Stepper label="间隔" value={draft.interval} min={1} max={MAX_INTERVAL[unit]} onChange={(interval) => onDraft({ interval })} />
+        <Segments
+          label="单位"
+          options={UNIT_OPTIONS}
+          value={unit}
+          onChange={(u) => onDraft({ unit: u, interval: Math.min(draft.interval, MAX_INTERVAL[u]) })}
+        />
       </div>
-      {kind === "weekly" && (
-        <div role="group" aria-label="星期几" className="grid grid-cols-7 gap-1">
-          {WEEKDAY_NAMES.map((name, i) => {
-            const d = i + 1;
-            const on = weekdays.includes(d);
-            return (
-              <button
-                key={d}
-                type="button"
-                aria-pressed={on}
-                aria-label={`周${name}`}
-                onClick={() => {
-                  const days = on ? weekdays.filter((x) => x !== d) : [...weekdays, d];
-                  days.sort((a, b) => a - b);
-                  onWeekdays(days);
-                }}
-                className={cn(
-                  "grid h-7 place-items-center rounded-md border border-input text-xs transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
-                  on && "border-primary bg-primary font-medium text-primary-foreground hover:bg-primary hover:text-primary-foreground",
-                )}
-              >
-                {name}
-              </button>
-            );
-          })}
-        </div>
-      )}
-      <p className="text-[11px] leading-relaxed text-muted-foreground">
-        {kind === "daily" && "每天这个时间提醒一次。"}
-        {kind === "weekdays" && "周一到周五，每天这个时间提醒一次。"}
-        {kind === "weekly" && (weekdays.length ? "选中的每一天都提醒，可以多选。" : "至少选一天。")}
-        {kind === "monthly" &&
-          `每月 ${monthDay} 号提醒，改下面的日期换一天。${monthDay > 28 ? "没有这一天的月份用月末。" : ""}`}
-      </p>
+      <div className="mt-2.5 flex min-h-[3.75rem] flex-col gap-1.5">
+        {unit === "hour" && (
+          <>
+            <label className={cn("flex w-fit items-center gap-1.5 text-xs", off && "opacity-40")}>
+              <input
+                type="checkbox"
+                className={CHECK_CLASS}
+                checked={draft.windowOn}
+                disabled={off}
+                onChange={(e) => onDraft({ windowOn: e.target.checked })}
+              />
+              只在这段时间
+            </label>
+            <div className="flex items-center gap-1.5">
+              <ClockField label="从几点" value={draft.from} disabled={off || !draft.windowOn} onChange={(from) => onDraft({ from })} />
+              <span className="text-[11px] text-muted-foreground">到</span>
+              <ClockField label="到几点" value={draft.to} disabled={off || !draft.windowOn} onChange={(to) => onDraft({ to })} />
+              <span className="text-[11px] text-muted-foreground">段外的跳过</span>
+            </div>
+          </>
+        )}
+        {unit === "day" && (
+          <label className={cn("flex w-fit items-center gap-1.5 text-xs", off && "opacity-40")}>
+            <input
+              type="checkbox"
+              className={CHECK_CLASS}
+              checked={draft.workdays}
+              disabled={off}
+              onChange={(e) => onDraft({ workdays: e.target.checked })}
+            />
+            只在工作日（周一到周五）
+          </label>
+        )}
+        {unit === "week" && (
+          <div role="group" aria-label="星期几" className={cn("grid grid-cols-7 gap-1", off && "pointer-events-none opacity-40")}>
+            {WEEKDAY_NAMES.map((name, i) => {
+              const d = i + 1;
+              const on = draft.weekdays.includes(d);
+              return (
+                <button
+                  key={d}
+                  type="button"
+                  aria-pressed={on}
+                  aria-label={`周${name}`}
+                  disabled={off}
+                  onClick={() => {
+                    const days = on ? draft.weekdays.filter((x) => x !== d) : [...draft.weekdays, d];
+                    days.sort((a, b) => a - b);
+                    onDraft({ weekdays: days });
+                  }}
+                  className={cn(
+                    "grid h-7 place-items-center rounded-md border border-input text-xs transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
+                    on && "border-primary bg-primary font-medium text-primary-foreground hover:bg-primary hover:text-primary-foreground",
+                  )}
+                >
+                  {name}
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {unit === "month" && (
+          <>
+            <div className="flex">
+              <Segments
+                label="每月哪天"
+                disabled={off}
+                options={[
+                  { value: "date" as MonthMode, label: `${monthDay} 号` },
+                  { value: "last" as MonthMode, label: "最后一天" },
+                  { value: "nth" as MonthMode, label: "第几个周几" },
+                ]}
+                value={draft.monthMode}
+                onChange={(monthMode) => onDraft({ monthMode })}
+              />
+            </div>
+            {draft.monthMode === "nth" ? (
+              <div className={cn("flex items-center gap-1.5", off && "pointer-events-none opacity-40")}>
+                <select
+                  aria-label="第几个"
+                  className={SELECT_CLASS}
+                  disabled={off}
+                  value={draft.nth}
+                  onChange={(e) => onDraft({ nth: Number(e.target.value) })}
+                >
+                  {NTH_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="周几"
+                  className={SELECT_CLASS}
+                  disabled={off}
+                  value={draft.nthDay}
+                  onChange={(e) => onDraft({ nthDay: Number(e.target.value) })}
+                >
+                  {WEEKDAY_NAMES.map((name, i) => (
+                    <option key={name} value={i + 1}>
+                      周{name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <p className={cn("text-[11px] text-muted-foreground", off && "opacity-40")}>
+                {draft.monthMode === "last"
+                  ? "每个月的最后一天。"
+                  : `改下面的日期换一天。${monthDay > 28 ? "没有这一天的月份用月末。" : ""}`}
+              </p>
+            )}
+          </>
+        )}
+      </div>
+      <div className="mt-2.5 flex items-center gap-1.5">
+        <span className="w-7 shrink-0 text-xs font-medium text-muted-foreground">结束</span>
+        <Segments label="结束" options={END_OPTIONS} value={draft.end} onChange={(end) => onDraft({ end })} />
+      </div>
+      <div className="mt-1.5 flex min-h-7 items-center gap-1.5 pl-[2.125rem]">
+        {draft.end === "until" && (
+          <button
+            type="button"
+            onClick={onUntilCalendar}
+            className="inline-flex h-7 items-center gap-1.5 rounded-md border border-input px-2 text-xs tabular-nums hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+          >
+            <CalendarDays className="size-3.5 text-muted-foreground" />
+            {dayText(draft.until, now)}
+            <span className="text-muted-foreground">为止</span>
+          </button>
+        )}
+        {draft.end === "count" && (
+          <>
+            <Stepper label="次数" value={draft.count} min={1} max={MAX_COUNT} onChange={(count) => onDraft({ count })} />
+            <span className="text-[11px] text-muted-foreground">次后结束</span>
+          </>
+        )}
+      </div>
+      <div className="mt-1.5 flex items-center gap-1.5">
+        <span className="w-7 shrink-0 text-xs font-medium text-muted-foreground">算法</span>
+        <Segments
+          label="从哪里算"
+          options={AFTER_OPTIONS}
+          value={draft.afterDone ? "done" : "schedule"}
+          onChange={(v) => onDraft({ afterDone: v === "done" })}
+        />
+      </div>
       <div className="mt-auto rounded-md bg-muted/60 px-2 py-1.5 text-xs">
-        <div className="font-medium">{rule ? repeatLabel(rule) : "还没选好"}</div>
-        <div className="text-[11px] text-muted-foreground">
-          {rule && next ? `下次 ${formatScheduled(next, now)}，完成一轮后自动排到下一次` : "完成一轮后自动排到下一次"}
-        </div>
+        <div className={cn("font-medium", preview.error && "text-destructive")}>{preview.label}</div>
+        {preview.next && <div className="text-[11px] text-muted-foreground">{preview.next}</div>}
       </div>
     </div>
   );
@@ -271,18 +569,20 @@ function SchedulePickerBody({
   const base = currentAt > now ? currentAt : now + 60 * 60_000;
   const [day, setDay] = useState(() => midnight(base));
   const [clock, setClock] = useState(() => {
-    if (current) return clockText(current.hour * 60 + current.minute);
+    if (current && current.unit !== "hour") return clockText(current.hour * 60 + current.minute);
     const d = new Date(base);
     return clockText(d.getHours() * 60 + d.getMinutes());
   });
-  const [calendar, setCalendar] = useState(false);
+  const [calendar, setCalendar] = useState<"start" | "until" | null>(null);
   const [loop, setLoop] = useState(!!current);
-  const [kind, setKind] = useState<RepeatKind>(current?.kind ?? "daily");
-  const [weekdays, setWeekdays] = useState<number[]>(() => (current?.kind === "weekly" ? current.days : [weekdayOf(base)]));
-  const [monthDay, setMonthDay] = useState(() => (current?.kind === "monthly" ? current.days[0]! : new Date(base).getDate()));
+  const [draft, setDraft] = useState(() => repeatDraft(current, midnight(base)));
+  const [monthDay, setMonthDay] = useState(() =>
+    current?.unit === "month" && current.monthDay > 0 ? current.monthDay : new Date(base).getDate(),
+  );
   const presets = schedulePresets(now);
+  const onDraft = (patch: Partial<RepeatDraft>) => setDraft((d) => ({ ...d, ...patch }));
 
-  /** Picks a day; a monthly repeat follows it. */
+  /** Picks a day; a repeat on a day of the month follows it. */
   function pickDay(d: number) {
     setDay(d);
     setMonthDay(new Date(d).getDate());
@@ -292,23 +592,64 @@ function SchedulePickerBody({
   const minutes = parseClock(clock);
   const at = minutes === null ? 0 : new Date(day).setHours(Math.floor(minutes / 60), minutes % 60, 0, 0);
   const past = at > 0 && at <= now;
+
+  const windowFrom = parseClock(draft.from);
+  const windowTo = parseClock(draft.to);
+  const { unit, afterDone } = draft;
+  const noWeekdays = loop && unit === "week" && !afterDone && draft.weekdays.length === 0;
+  const badWindow = loop && unit === "hour" && !afterDone && draft.windowOn && (windowFrom === null || windowTo === null);
   const rule: RepeatRule | null =
-    loop && minutes !== null && !(kind === "weekly" && weekdays.length === 0)
+    loop && minutes !== null && !noWeekdays && !badWindow
       ? {
-          kind,
-          days: kind === "weekly" ? weekdays : kind === "monthly" ? [monthDay] : [],
+          ...defaultRule(unit),
+          interval: draft.interval,
           hour: Math.floor(minutes / 60),
           minute: minutes % 60,
+          workdays: unit === "day" && draft.workdays,
+          weekdays: unit === "week" ? draft.weekdays : [],
+          monthDay: unit === "month" && draft.monthMode !== "nth" ? (draft.monthMode === "last" ? -1 : monthDay) : 0,
+          nth: unit === "month" && draft.monthMode === "nth" ? draft.nth : 0,
+          nthDay: unit === "month" && draft.monthMode === "nth" ? draft.nthDay : 0,
+          window: unit === "hour" && draft.windowOn ? { from: windowFrom!, to: windowTo! } : null,
+          until: draft.end === "until" ? isoDay(draft.until) : "",
+          count: draft.end === "count" ? draft.count : 0,
+          afterDone,
         }
       : null;
-  // A repeat starts at its next time on or after the day picked, today's gone by or not.
-  const firstAt = rule && at > 0 ? firstRepeat(rule, at, now) : 0;
-  const ok = loop ? firstAt > 0 : at > 0 && !past;
+  // Go starts the repeat from the time picked, at its first time on or after it, today's gone by or not.
+  const times = rule && at > 0 ? upcoming(rule, at, now, 3) : [];
+  const ok = loop ? times.length > 0 : at > 0 && !past;
   const pick = () => {
     if (!ok) return;
-    if (rule) onPick(firstAt, repeatText(rule));
-    else onPick(at, "");
+    if (!rule) return onPick(at, "");
+    // Set again as it was, it keeps its start, and with it the rounds its count has had.
+    const text = repeatText(rule);
+    onPick(at, current && at === currentAt && repeatText(current) === text ? currentRepeat : text);
   };
+
+  /** 12月18日, with the time when it repeats by hours, only the time on the day of the first. */
+  function shortTime(t: number): string {
+    const d = new Date(t);
+    const hm = clockText(d.getHours() * 60 + d.getMinutes());
+    if (unit !== "hour") return `${d.getMonth() + 1}月${d.getDate()}日`;
+    return midnight(t) === midnight(times[0]!) ? hm : `${d.getMonth() + 1}月${d.getDate()}日 ${hm}`;
+  }
+
+  const preview = noWeekdays
+    ? { label: "至少选一天", next: "", error: true }
+    : badWindow
+      ? { label: "时间段格式如 09:00", next: "", error: true }
+      : !rule
+        ? { label: "还没选好", next: "", error: false }
+        : {
+            label: repeatLabel(rule),
+            next: !times.length
+              ? "按这个结束条件，不会再提醒"
+              : afterDone
+                ? `第一次 ${formatScheduled(times[0]!, now)}，之后从每次完成时算`
+                : `下次 ${formatScheduled(times[0]!, now)}${times.length > 1 ? `，之后 ${times.slice(1).map(shortTime).join("、")}` : ""}`,
+            error: !times.length,
+          };
 
   /** ↑ ↓ move the time by 5 minutes, wrapping within the day. */
   function onClockKey(e: KeyboardEvent<HTMLInputElement>) {
@@ -322,27 +663,46 @@ function SchedulePickerBody({
 
   return (
     <div className="flex flex-col gap-2">
-      {/* One height for both, so swapping them never resizes the popover. */}
-      <div className="h-52">
-        {calendar ? (
+      {/* One height for each, so switching units or opening the calendar never resizes the popover. */}
+      <div className={loop ? "h-[19.5rem]" : "h-52"}>
+        {calendar === "start" ? (
           <MiniCalendar
             value={day}
             now={now}
             onPick={(d) => {
               pickDay(d);
-              setCalendar(false);
+              setCalendar(null);
             }}
           />
+        ) : calendar === "until" ? (
+          <div className="flex h-full flex-col gap-1.5">
+            <div className="flex items-center justify-between px-1">
+              <span className="text-xs font-medium">到哪天为止（含这一天）</span>
+              <button
+                type="button"
+                onClick={() => setCalendar(null)}
+                className="-my-1 inline-flex h-6 items-center rounded-md px-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+              >
+                返回
+              </button>
+            </div>
+            <MiniCalendar
+              value={draft.until}
+              now={now}
+              onPick={(d) => {
+                onDraft({ until: d });
+                setCalendar(null);
+              }}
+            />
+          </div>
         ) : loop ? (
           <RepeatOptions
-            kind={kind}
-            onKind={setKind}
-            weekdays={weekdays}
-            onWeekdays={setWeekdays}
+            draft={draft}
+            onDraft={onDraft}
             monthDay={monthDay}
-            rule={rule}
-            next={firstAt}
+            onUntilCalendar={() => setCalendar("until")}
             now={now}
+            preview={preview}
           />
         ) : (
           <div className="flex flex-col gap-0.5">
@@ -372,14 +732,16 @@ function SchedulePickerBody({
         }}
       >
         <div className="flex items-center justify-between">
-          <span className="text-xs font-medium text-muted-foreground">{loop ? "从哪天开始、几点提醒" : "自定义时间"}</span>
+          <span className="text-xs font-medium text-muted-foreground">
+            {!loop ? "自定义时间" : unit === "hour" ? "从哪天开始、第一次几点" : "从哪天开始、几点提醒"}
+          </span>
           <button
             type="button"
             aria-pressed={loop}
-            title={loop ? "改回只提醒一次" : "每天、工作日、每周或每月提醒"}
+            title={loop ? "改回只提醒一次" : "按小时、天、周或月重复提醒，可以设结束条件"}
             onClick={() => {
-              setCalendar(false);
-              if (!loop && !current) setWeekdays([weekdayOf(day)]);
+              setCalendar(null);
+              if (!loop && !current) onDraft({ weekdays: [weekdayOf(day)] });
               setLoop(!loop);
             }}
             className={cn(
@@ -404,7 +766,7 @@ function SchedulePickerBody({
             </button>
             <button
               type="button"
-              onClick={() => setCalendar((c) => !c)}
+              onClick={() => setCalendar((c) => (c === "start" ? null : "start"))}
               className="h-full min-w-0 flex-1 truncate text-center text-xs tabular-nums hover:bg-accent/60"
             >
               {dayText(day, now)}
@@ -420,12 +782,12 @@ function SchedulePickerBody({
             <button
               type="button"
               aria-label="选择日期"
-              aria-expanded={calendar}
+              aria-expanded={calendar === "start"}
               title="选择日期"
-              onClick={() => setCalendar((c) => !c)}
+              onClick={() => setCalendar((c) => (c === "start" ? null : "start"))}
               className={cn(
                 "grid h-full w-6 shrink-0 place-items-center rounded-r-md border-l border-input text-muted-foreground hover:bg-accent hover:text-foreground",
-                calendar && "bg-accent text-foreground",
+                calendar === "start" && "bg-accent text-foreground",
               )}
             >
               <CalendarDays className="size-3.5" />
@@ -458,8 +820,8 @@ function SchedulePickerBody({
             {minutes === null
               ? "时间格式如 18:30"
               : loop
-                ? firstAt
-                  ? scheduledBadge(firstAt, now).label
+                ? times[0]
+                  ? scheduledBadge(times[0], now).label
                   : ""
                 : past
                   ? "这个时间已过"
@@ -496,7 +858,7 @@ export function SchedulePopover({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>{children}</PopoverTrigger>
-      <PopoverContent align={align} className="w-72 p-2.5">
+      <PopoverContent align={align} className="w-80 p-2.5">
         <SchedulePickerBody
           key={`${value}-${repeat}`}
           currentAt={value}
@@ -527,14 +889,14 @@ export function ScheduleDialog() {
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && closeSchedule()}>
-      <DialogContent className="w-80 gap-3 p-4">
+      <DialogContent className="w-[22rem] gap-3 p-4">
         <DialogHeader className="gap-1">
           <DialogTitle className="flex items-center gap-2 text-sm">
             <CalendarClock className="size-4 text-scheduled" />
             {req?.title ?? (count > 1 ? `为 ${count} 条改进点设置定时` : req?.currentAt ? "修改定时" : "设置定时")}
           </DialogTitle>
           <DialogDescription className="text-xs">
-            到时间会弹出桌面通知并高亮提醒，不会自动切换为「进行中」。点「循环」可以每天、工作日、每周或每月提醒。
+            到时间会弹出桌面通知并高亮提醒，不会自动切换为「进行中」。点「循环」可以按小时、天、周或月重复提醒，还能设结束条件。
           </DialogDescription>
         </DialogHeader>
         {req && (

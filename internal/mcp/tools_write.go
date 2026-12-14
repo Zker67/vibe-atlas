@@ -177,7 +177,7 @@ type newItemIn struct {
 	ParentInBatch  int      `json:"parentInBatch,omitempty" jsonschema:"放在本次一起新建的第几条下面（从 1 数，必须在它前面）。优先于 parent。"`
 	Status         string   `json:"status,omitempty" jsonschema:"初始状态，默认 todo 待办。doing / done / scheduled 需要「完全」权限，而且只在用户要求时使用；scheduled 要带 scheduledAt。"`
 	ScheduledAt    string   `json:"scheduledAt,omitempty" jsonschema:"定时提醒的时间（ISO 8601 或毫秒），状态为 scheduled 时必填。"`
-	Repeat         string   `json:"repeat,omitempty" jsonschema:"让定时的改进点循环，只在用户要求时用：daily 每天、weekdays 工作日、weekly:1,4 每周一和周四（1–7 是周一到周日）、monthly:15 每月 15 号，可以加 @09:00 指定时间，省略的部分取自 scheduledAt。要和 status scheduled 一起用。"`
+	Repeat         string   `json:"repeat,omitempty" jsonschema:"让定时的改进点循环，只在用户要求时用：every:2d 每 2 天、every:3h 每 3 小时（every:2h:09:00-18:00 只在这段时间）、every:1d:workdays 工作日、every:2w:1,4 每 2 周的周一和周四（1–7 是周一到周日）、every:1m:15 每月 15 号、every:1m:last 每月最后一天、every:1m:3fri 每月第 3 个周五，可以加 @09:00；后面可以空格跟 until:2027-03-01、count:10、after-done（按完成时间算）。也收 RRULE（FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TH）。省略的部分取自 scheduledAt。要和 status scheduled 一起用。"`
 	AllowDuplicate bool     `json:"allowDuplicate,omitempty" jsonschema:"同一个上级下已经有标题相同的未完成改进点时，默认整批拒绝（返回 duplicate）。确认是另一件事时才设为 true。"`
 }
 
@@ -525,7 +525,7 @@ type setStatusIn struct {
 	IDs         []int64 `json:"ids" jsonschema:"改进点的 id，一次最多 50 条。"`
 	Status      string  `json:"status" jsonschema:"todo 待办 / doing 进行中 / done 完成 / scheduled 定时（必须带 scheduledAt）/ reopen 重新打开（回到完成前的状态）。只在用户要求时改状态。"`
 	ScheduledAt string  `json:"scheduledAt,omitempty" jsonschema:"定时提醒的时间（ISO 8601 或毫秒），status 为 scheduled 时必填。到点只提醒，不会自动开始。"`
-	Repeat      string  `json:"repeat,omitempty" jsonschema:"和 scheduled 一起用，只在用户要求时设：daily 每天、weekdays 工作日、weekly:1,4 每周一和周四（1–7 是周一到周日）、monthly:15 每月 15 号，可以加 @09:00 指定时间，省略的部分取自 scheduledAt；off 取消循环。不填时保留原来的循环。"`
+	Repeat      string  `json:"repeat,omitempty" jsonschema:"和 scheduled 一起用，只在用户要求时设：every:2d 每 2 天、every:3h 每 3 小时（every:2h:09:00-18:00 只在这段时间）、every:1d:workdays 工作日、every:2w:1,4 每 2 周的周一和周四（1–7 是周一到周日）、every:1m:15 每月 15 号、every:1m:last 每月最后一天、every:1m:3fri 每月第 3 个周五，可以加 @09:00；后面可以空格跟 until:2027-03-01、count:10、after-done（按完成时间算）。也收 RRULE（FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TH）。省略的部分取自 scheduledAt；off 取消循环。不填时保留原来的循环。"`
 }
 
 type failure struct {
@@ -600,7 +600,7 @@ func setItemStatus(_ context.Context, c *call, in setStatusIn) (setStatusOut, er
 				return err
 			}
 			after := map[string]any{"status": it.Status, "scheduledAt": it.ScheduledAt, "repeat": it.Repeat}
-			round := in.Status == string(store.StatusDone) && was.Repeat != "" && it.Status == store.StatusScheduled
+			round := in.Status == string(store.StatusDone) && was.Repeat != "" && was.Status != store.StatusDone
 			if round {
 				after["round"] = true
 			}
@@ -609,7 +609,10 @@ func setItemStatus(_ context.Context, c *call, in setStatusIn) (setStatusOut, er
 				after); err != nil {
 				return err
 			}
-			if round {
+			switch {
+			case round && it.Status == store.StatusDone:
+				roundNote = fmt.Sprintf("#%d 是循环的改进点（%s）：这是最后一轮，循环结束，已标为完成。", it.ID, store.RepeatLabel(it.Repeat))
+			case round:
 				roundNote = fmt.Sprintf("#%d 是循环的改进点（%s）：已完成这一轮，回到定时，下次 %s。要结束循环，改为 todo 或用 repeat off 重新定时。",
 					it.ID, store.RepeatLabel(it.Repeat), time.UnixMilli(it.ScheduledAt).Format("2006-01-02 15:04"))
 			}
