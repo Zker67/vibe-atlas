@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -53,20 +52,9 @@ func Inspect(resources string) (Setup, error) {
 	st := Setup{Program: program, PathSupported: runtime.GOOS == "windows"}
 	info, err := os.Lstat(program)
 	st.Available = err == nil && info.Mode().IsRegular()
-	if st.PathSupported {
-		path, err := userPath()
-		if err != nil {
-			st.PathProblem = err.Error()
-		} else {
-			st.OnPath = hasDir(path, filepath.Dir(program))
-		}
-	}
-	if found, err := exec.LookPath("vibe-atlas"); err == nil {
-		if !sameDir(found, program) {
-			st.Conflict = found
-		} else if !st.PathSupported {
-			st.OnPath = true
-		}
+	st.OnPath, st.Conflict, err = inspectPath(program)
+	if err != nil {
+		st.PathProblem = err.Error()
 	}
 	for _, target := range []string{"codex", "claude"} {
 		path, err := skillPath(home, target)

@@ -71,7 +71,7 @@ type duplicateEntry struct {
 	Existing ItemRef `json:"existing"`
 }
 
-func duplicates(list []duplicateEntry) error {
+func (c *call) duplicates(list []duplicateEntry) error {
 	parts := make([]string, len(list))
 	for i, d := range list {
 		if d.Existing.ID == 0 {
@@ -80,7 +80,11 @@ func duplicates(list []duplicateEntry) error {
 			parts[i] = fmt.Sprintf("第 %d 条「%s」已经有了：#%d「%s」（%s）", d.Index, d.Title, d.Existing.ID, d.Existing.Title, statusLabels[store.ItemStatus(d.Existing.Status)])
 		}
 	}
+	msg := strings.Join(parts, "；") + "。这一批都没有新建。"
+	if !isCLI(c.client) {
+		msg += "请告诉用户已经有这一条；要补充内容，用 update_item 追加到已有的那条。如果确实是另一件事，改一下标题，或者给这一条加 allowDuplicate: true。"
+	}
 	return &codedError{Code: CodeDuplicate,
-		Message: strings.Join(parts, "；") + "。这一批都没有新建。请告诉用户已经有这一条；要补充内容，用 update_item 追加到已有的那条。如果确实是另一件事，改一下标题，或者给这一条加 allowDuplicate: true。",
+		Message: msg,
 		Data:    map[string]any{"duplicates": list}}
 }

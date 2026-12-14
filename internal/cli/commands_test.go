@@ -88,3 +88,64 @@ func TestOfflineErrorsAndInput(t *testing.T) {
 		t.Fatal(code, &stdout, &stderr)
 	}
 }
+
+func TestMarkdownArguments(t *testing.T) {
+	t.Setenv("VIBE_ATLAS_SESSION", "")
+	const body = "---\r\ntitle: 发布\r\n---\r\n正文"
+	for _, args := range [][]string{
+		{"item", "note", "12", "--append", body},
+		{"item", "update", "12", "--replace", body, "--expected-updated-at", "1"},
+		{"item", "note", "12", "--append=" + body},
+		{"item", "add", "标题", "--note", body},
+		{"project", "update", "--append", body},
+	} {
+		in, err := parse(args, nil)
+		if err != nil {
+			t.Error(err)
+			continue
+		}
+		text := in.params["note"]
+		switch in.cmd.name {
+		case "project update":
+			text = in.params["description"]
+		case "item add":
+			text = in.params["items"].([]map[string]any)[0]["note"]
+		}
+		if text != body {
+			t.Errorf("body changed: %q", text)
+		}
+	}
+	for _, arg := range []string{"--", "--json", "--typo", "--project=work"} {
+		if _, err := parse([]string{"item", "note", "12", "--append", arg}, nil); err == nil {
+			t.Errorf("consumed %q as Markdown", arg)
+		}
+	}
+}
+
+func TestOrgNeedsProjectForProjectCommands(t *testing.T) {
+	for _, args := range [][]string{
+		{"items", "--org", "个人"}, {"item", "add", "待办", "--org", "个人"},
+		{"project", "show", "--org", "个人"}, {"item", "move", "2", "--org", "个人", "--anchor", "1", "--place", "inside"},
+	} {
+		if _, err := parse(args, nil); err == nil || !strings.Contains(err.Error(), "--project") || strings.Contains(err.Error(), "仅用于") {
+			t.Errorf("missing actionable project hint for %v: %v", args, err)
+		}
+	}
+}
+
+func TestCLIChoiceHints(t *testing.T) {
+	for _, tc := range []struct{ args, hint string }{
+		{"item add 标题 --type test", "--type"},
+		{"item update 12 --type test", "improve"},
+		{"items --status doing,bad", "--status"},
+		{"item status 12 bad", "reopen"},
+		{"project update --stage test", "--stage"},
+		{"projects --stage bad", "testing"},
+		{"item move 12 --anchor 1 --place bad", "--place"},
+		{"item note 12 --replace x --expected-updated-at 123 --image fake.png", "--image"},
+	} {
+		if _, err := parse(strings.Fields(tc.args), nil); err == nil || !strings.Contains(err.Error(), tc.hint) {
+			t.Errorf("%s: %v, want %q", tc.args, err, tc.hint)
+		}
+	}
+}

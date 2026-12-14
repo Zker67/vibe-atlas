@@ -59,7 +59,7 @@ CLI + Skill 和 MCP 共用一个本机 MCP 接口（默认关闭，只监听本�
 | 图标的取值 | `""`（默认）、`lucide:<名称>`（内置图标，名称同 lucide-react）、`emoji:<emoji>`（最多 12 个码位）、`image:<文件名>`（数据目录 `images/` 里的图片，图标可以是 `.svg`，备注里的图片不收 SVG）。Go 端 `internal/store/icons.go` 校验，前端 `src/lib/icons.ts` 解析；不认识的内置图标名显示成默认图标 |
 | `Item` | `id`、`projectId`、`parentId`（`0` 是顶层）、`moduleId`（`0` 是未分类）、`type`（`improve` / `bug` / `feature`）、`status`（`todo` / `doing` / `scheduled` / `done`）、`title`、`note`、`deeplink`、`sortOrder`、`createdAt`、`startedAt`、`doneAt`、`scheduledAt`、`remindedAt`、`updatedAt`、`aiChange`（最后一次改动是 AI 通过 MCP 做的时候才有，`AIChange`） |
 | `AIChange` | `client`（AI 软件报的名字，如 `claude-code`）、`action`（用的工具，如 `set_item_status`）、`at`。`Project` 也有同样的 `aiChange`；撤回过的改动不算 |
-| `AIChangeEntry` | `id`、`at`、`client`、`session`（一次转接，同一次的改动分成一组）、`agentSession`（AI 软件的对话链接，没有时 `""`）、`action`、`target`、`targetId`、`projectId`、`projectName`（项目删了是 `""`）、`orgId`、`title`（改进点标题 / 模块名 / 项目名，对象不在了用记录里的）、`gone`（对象已不在：删除或在回收站）、`undoneAt`（撤回时间，没撤回是 `0`）、`text`（如「把『切枪卡顿』标为完成」） |
+| `AIChangeEntry` | `id`、`at`、`client`、`session`（一次 MCP 转接或一组 CLI 命令）、`agentSession`（AI 软件的对话链接，没有时 `""`）、`action`、`target`、`targetId`、`projectId`、`projectName`（项目删了是 `""`）、`orgId`、`title`（改进点标题 / 模块名 / 项目名，对象不在了用记录里的）、`gone`（对象已不在：删除或在回收站）、`undoneAt`（撤回时间，没撤回是 `0`）、`canUndoTogether`（本条和同一会话的至少一条其他记录尚未撤回，包括筛选范围外的记录）、`text`（如「把『切枪卡顿』标为完成」） |
 | `UndoResult` | `undone`（撤回了的记录 id）、`conflicts`（`UndoIssue`：`changeId`、`reason`，之后又被改过的）、`skipped`（撤回不了的及原因，如改进点已经不在、模块里已经有改进点、已经撤回过） |
 | `MCPStatus` | `tier`、`port`（没在服务时为 `0`）、`clients`（`Client`：`name`、`since`）、`problem`（开不起来的原因）、`program`（程序路径）、`dev`（开发版）、`recentChanges`（近 24 小时 AI 改动的次数） |
 | `Session` | `agent`（图标用：`claude`、`codex`、`gemini`，或 codeg 里其他 agent 的名字）、`id`、`title`、`cwd`、`updatedAt`、`link`（`codeg://session/<id>`、`codex://threads/<id>` 或 `claude-session:<id>`） |
@@ -88,9 +88,9 @@ CLI + Skill 和 MCP 共用一个本机 MCP 接口（默认关闭，只监听本�
 
 [命令行合同和示例](./cli.md)覆盖标准输入、JSON 输出、退出码和会话。`bin/vibe-atlas.exe` 以独立参数调用 `Vibe Atlas.exe cli`，特殊命令 `mcp` 直接转给已有的 stdio 入口。数据操作通过同一个本机 MCP 服务调用一次工具或获取提示词，关闭连接，不重发结果不明的写入。
 
-- `context --json` 的 `commands` 按实际开放的工具生成，`suggestedSession` 只在没有身份时提供。显式的 `--session` 或 `VIBE_ATLAS_SESSION` 优先于对话链接。稳定标识由来源和名称或对话链接的摘要生成，放入 `X-Vibe-Atlas-Bridge` 用于撤回。
-- `client` 使用 `vibe-atlas-cli/codex`、`vibe-atlas-cli/claude` 或 `vibe-atlas-cli/terminal`。底层调用仍是 MCP，`ai_changes.source` 不变。`mcpStatus().lastCall` 在内存中保存最近一次请求的来源和时间，不保存参数。
-- 业务错误保留现有 MCP 错误文本，并在 `_meta["vibe-atlas/error"]` 中提供结构化的 `code`、`message` 和可选 `data`。
+- `context --json` 的 `guide` 和 `commands` 按实际开放的工具给出 CLI 用法，省略读取 MCP 原文的兼容命令 `guide`。`suggestedSession` 只在没有身份时提供。显式的 `--session` 或 `VIBE_ATLAS_SESSION` 优先于对话链接。稳定标识由带类型前缀的名称或对话链接的摘要生成，放入 `X-Vibe-Atlas-Bridge` 用于撤回。
+- `client` 使用 `vibe-atlas-cli/codex`、`vibe-atlas-cli/claude` 或 `vibe-atlas-cli/terminal`。显式分组时保留识别出的客户端，省略 `X-Vibe-Atlas-Agent-Session`，避免混入外层对话。底层调用仍是 MCP，`ai_changes.source` 不变。`mcpStatus().lastCall` 在内存中保存最近一次请求的来源和时间，不保存参数。
+- 业务错误保留 MCP 客户端原有的提示，并在 `_meta["vibe-atlas/error"]` 中提供结构化的 `code`、`message` 和可选 `data`。CLI 根据错误码和调用方式给出命令行提示，保留结构化详情和用户原文。
 
 ## MCP
 
@@ -107,7 +107,7 @@ CLI + Skill 和 MCP 共用一个本机 MCP 接口（默认关闭，只监听本�
 | 事务 | 每个写工具从读数据、检查、改到记 `ai_changes` 都在一个事务里（`Backend.Atomic`），任何一步失败整次回滚，不留记录；事务提交后才通知窗口刷新（每个项目一次）、撤掉对应的提醒、唤醒定时器。例外是 `set_item_status`，每条各自一个事务 |
 | 写入范围 | 设置 `mcpScope`：`all`（默认）或 `folder`。`folder` 时写工具只能改转接带来的工作目录（`X-Vibe-Atlas-Cwd`，不看参数里的 `cwd`）匹配到的项目，以及它所在组织的杂务；改别的返回 `permission_denied`，附 `{ scope, target, matched }`；没有转接带来的目录（直连 HTTP）或目录没绑定项目时什么都不能改。读不受限制 |
 | 枚举 | 状态、类型、阶段、`noteMode` / `descriptionMode`、`place`、`get_guide` 的主题在输入 schema 里写成 `enum`（`server.go` 的枚举表是唯一出处），传错的值由 SDK 在进处理函数前拒绝，错误文字里列出可选值；不填的可空参数照样能传 `null` |
-| 项目参数 | `project` 收 id、名称（不分英文大小写）、项目文件夹里的路径，或「杂务」/ `chores`（配合 `org`） |
+| 项目参数 | `project` 收 id、名称（不分英文大小写）、项目文件夹里的路径，或「杂务」/ `chores`（默认当前组织）。`org` 按组织 id 或名称限定匹配范围，不能与目标项目冲突。改名的杂务仍可用原别名定位。跨组织重名时要求指定组织或项目 id。 |
 | 返回 | `structuredContent` 带输出 schema，同时有一段文本，内容就是同一份 JSON（SDK 的默认做法，不另写文字摘要）；时间是本地 ISO 8601，`updatedAt` 是毫秒，作版本号用 |
 | 错误 | 规则错误原样返回 `store` 的中文信息；四种固定错误码写在错误文字开头并附 JSON：`permission_denied`（附当前和需要的档位；写入范围不允许时附 `scope`、`target`、`matched`）、`user_editing`（用户正在编辑这条备注或项目说明）、`version_conflict`（附当前内容和 `updatedAt`）、`duplicate`（附 `duplicates`：每条的 `index`（从 1 起）、`title`、已有的 `existing`；和这一批前面重复时 `existing.id` 为 `0`） |
 | 留痕 | 每次写都记一条 `ai_changes`（客户端名称、会话、AI 软件的对话、工具、改前改后的字段、改之前的 `updated_at`）；改内容和状态的，`at` 等于对象改完后的 `updated_at`，界面据此标出「AI 改过」；移动和前置不改 `updated_at`，只记下来，不出标记。保留 90 天。记录和业务改动在同一个事务里，记录写不上整次回滚。`session` 是一次转接（转接的 `X-Vibe-Atlas-Bridge`；直连 HTTP 时是服务端的会话），程序中途重启也不变；`agent_session` 是 AI 软件的对话链接（`X-Vibe-Atlas-Agent-Session`，没有时为空） |

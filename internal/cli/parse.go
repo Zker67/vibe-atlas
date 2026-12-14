@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/Zker67/vibe-atlas/internal/mcp"
 )
 
 type invocation struct {
@@ -52,7 +54,7 @@ func parse(args []string, stdin io.Reader) (invocation, error) {
 			return in, fmt.Errorf("--%s 不接受值", key)
 		}
 		if opt.value != "" && !supplied {
-			if i+1 == len(args) || strings.HasPrefix(args[i+1], "--") {
+			if i+1 == len(args) || looksLikeOption(key, args[i+1]) {
 				return in, fmt.Errorf("--%s 需要%s，内容以 -- 开头时用 --%s=值", key, opt.value, key)
 			}
 			i++
@@ -110,12 +112,29 @@ func parse(args []string, stdin io.Reader) (invocation, error) {
 	return in, fmt.Errorf("未知命令 %q，请运行 vibe-atlas --help", words[0])
 }
 
+// A Markdown horizontal rule or front matter can start the entire value.
+// Keep rejecting a missing argument followed by --json or a misspelled flag.
+func looksLikeOption(key, value string) bool {
+	if (key == "append" || key == "replace" || key == "note") && strings.HasPrefix(value, "---") {
+		return false
+	}
+	return strings.HasPrefix(value, "--")
+}
+
 func positive(s string) (int64, error) {
 	n, err := strconv.ParseInt(s, 10, 64)
 	if err != nil || n <= 0 {
 		return 0, fmt.Errorf("需要正整数，收到 %q", s)
 	}
 	return n, nil
+}
+
+func (c command) checkChoice(path, label, value string) error {
+	values := mcp.EnumValues(c.method, path)
+	if !slices.Contains(values, value) {
+		return fmt.Errorf("%s 的值 %q 无效，可选 %s", label, value, strings.Join(values, "、"))
+	}
+	return nil
 }
 
 func (in *invocation) setOption(key, value string, opt option) error {
@@ -182,21 +201,45 @@ func (in *invocation) arguments(args []string, stdin io.Reader) error {
 			p["project"] = args[0]
 		}
 	}
-	if slices.Contains(strings.Fields(c.options), "project") && c.name != "item move" && p["project"] == nil {
-		cwd, err := os.Getwd()
-		if err != nil {
-			return err
+	if slices.Contains(strings.Fields(c.options), "project") && p["project"] == nil {
+		if p["org"] != nil {
+			return errors.New("请用 --project 指定这个组织中的项目，例如 --project 杂务 --org 个人。杂务改名后也可用新名称")
 		}
-		p["project"] = cwd
-	}
-	if p["org"] != nil && p["project"] != nil && p["project"] != "杂务" && !strings.EqualFold(p["project"].(string), "chores") {
-		return errors.New("指定项目时 --org 仅用于 --project 杂务")
+		if c.name != "item move" {
+			cwd, err := os.Getwd()
+			if err != nil {
+				return err
+			}
+			p["project"] = cwd
+		}
 	}
 	if p["append"] != nil && p["replace"] != nil {
 		return errors.New("--append 和 --replace 只能选一个")
 	}
 	if p["replace"] != nil && p["expectedUpdatedAt"] == nil {
-		return errors.New("整段替换需要先读取最新内容，并带上 --expected-updated-at")
+		return fmt.Errorf("整段替换前先用 %s 读取最新内容，再把 updatedAt 传给 --expected-updated-at", c.readCommand())
+	}
+	if p["replace"] != nil && p["images"] != nil {
+		return errors.New("--replace 不能与 --image 同用，请在替换正文中保留图片的 Markdown 引用")
+	}
+	for _, key := range []string{"stage", "status", "type", "place"} {
+		value, ok := p[key].(string)
+		if !ok {
+			continue
+		}
+		path, values := key, []string{value}
+		switch c.method {
+		case "list_items":
+			path, values = key+"[]", strings.Split(value, ",")
+			p[key] = values
+		case "create_items":
+			path = "items[]." + key
+		}
+		for _, part := range values {
+			if err := c.checkChoice(path, "--"+key, part); err != nil {
+				return err
+			}
+		}
 	}
 	if p["linkSession"] != nil && (p["deeplink"] != nil || in.session != "") {
 		return errors.New("--link-session 需要自动识别的真实对话，不能与 --deeplink 或自定会话同用")
@@ -251,11 +294,6 @@ func (in *invocation) arguments(args []string, stdin io.Reader) error {
 		if len(args) != 0 {
 			return usage
 		}
-		for _, key := range []string{"status", "type"} {
-			if value, ok := p[key].(string); ok {
-				p[key] = strings.Split(value, ",")
-			}
-		}
 	case "item add":
 		return in.newItems(args, stdin)
 	case "item show", "item update", "item note":
@@ -295,6 +333,9 @@ func (in *invocation) arguments(args []string, stdin io.Reader) error {
 			if len(args) != 2 {
 				return usage
 			}
+			if err := c.checkChoice("status", "状态", args[1]); err != nil {
+				return err
+			}
 			p["status"] = args[1]
 			args = args[:1]
 			if err := checkSchedule(p); err != nil {
@@ -302,7 +343,7 @@ func (in *invocation) arguments(args []string, stdin io.Reader) error {
 			}
 		}
 		if c.name == "item move" {
-			if (p["project"] == nil) == (p["anchor"] == nil) || (p["anchor"] == nil) != (p["place"] == nil) || p["org"] != nil && p["project"] == nil {
+			if (p["project"] == nil) == (p["anchor"] == nil) || (p["anchor"] == nil) != (p["place"] == nil) {
 				return errors.New("指定 --project，或同时指定 --anchor 和 --place")
 			}
 		}

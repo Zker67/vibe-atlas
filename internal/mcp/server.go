@@ -398,6 +398,12 @@ var (
 // done.
 const statusReopen = "reopen"
 
+// EnumValues returns the same choices used by the tool schema, so CLI
+// usage errors can refer to the option the user passed.
+func EnumValues(method, path string) []string {
+	return slices.Clone(enums[method][path])
+}
+
 // addEnums gives the parameters of schema at the paths of values their
 // values. A parameter that may be null keeps it.
 func addEnums(schema *jsonschema.Schema, values map[string][]string) error {

@@ -91,12 +91,12 @@ export function CliConnect({ enabled }: { enabled: boolean }) {
           {setup.pathProblem && <p className="text-xs text-destructive">{setup.pathProblem}</p>}
           {setup.conflict && (
             <p className="text-xs text-feature break-all select-text">
-              当前环境有另一个同名命令，重新打开终端后请核对路径。{setup.conflict}
+              PATH 会优先找到另一个同名命令，请用完整路径或调整顺序。{setup.conflict}
             </p>
           )}
           <div className="divide-y rounded-md border px-3">
             {setup.skills.map((skill) => {
-              const name = skill.target === "codex" ? "Codex" : "Claude Code";
+              const name = skill.target === "codex" ? "Codex / 通用" : "Claude Code";
               const installed = skill.state === "current" || skill.state === "update";
               const action = skill.state === "update" ? "更新" : "安装";
               return (

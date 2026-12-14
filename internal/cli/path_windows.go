@@ -2,6 +2,8 @@ package cli
 
 import (
 	"errors"
+	"os/exec"
+	"path/filepath"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -16,14 +18,53 @@ func readPath(key registry.Key) (string, uint32, error) {
 	return path, kind, err
 }
 
-func userPath() (string, error) {
-	key, err := registry.OpenKey(registry.CURRENT_USER, "Environment", registry.QUERY_VALUE)
+func configuredPath(root registry.Key, subkey string) (raw, expanded string, err error) {
+	key, err := registry.OpenKey(root, subkey, registry.QUERY_VALUE)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	defer key.Close()
-	path, _, err := readPath(key)
-	return path, err
+	raw, kind, err := readPath(key)
+	if err != nil || kind != registry.EXPAND_SZ {
+		return raw, raw, err
+	}
+	expanded, err = registry.ExpandString(raw)
+	return raw, expanded, err
+}
+
+// Explorer's new children use the current machine PATH followed by the user
+// PATH. The running app still has the environment it inherited at launch.
+func inspectPath(program string) (bool, string, error) {
+	raw, user, err := configuredPath(registry.CURRENT_USER, "Environment")
+	if err != nil {
+		return false, "", err
+	}
+	// Only offer to remove an exact user entry that editPath can remove.
+	onPath := hasDir(raw, filepath.Dir(program))
+	_, machine, err := configuredPath(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Control\Session Manager\Environment`)
+	if err != nil {
+		return onPath, "", err
+	}
+	return onPath, pathConflict(program, machine, user), nil
+}
+
+func pathConflict(program string, paths ...string) string {
+	for _, path := range paths {
+		for _, dir := range filepath.SplitList(path) {
+			if !filepath.IsAbs(dir) {
+				continue
+			}
+			// Look up extensions on an absolute path without changing PATH
+			// for the app or any concurrently starting child process.
+			if found, err := exec.LookPath(filepath.Join(dir, "vibe-atlas")); err == nil {
+				if sameDir(found, program) {
+					return ""
+				}
+				return found
+			}
+		}
+	}
+	return ""
 }
 
 func changeUserPath(dir string, install bool) error {

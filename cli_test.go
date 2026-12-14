@@ -180,3 +180,177 @@ func TestCLICommands(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestCLINamedSessionKeepsClient(t *testing.T) {
+	for _, agent := range []struct{ env, id, name string }{
+		{"CODEX_THREAD_ID", "thread-a", "codex"},
+		{"CLAUDE_CODE_SESSION_ID", "0b8a3e52-6f0d-4c3a-9a51-2f0c3d4e5f60", "claude"},
+	} {
+		t.Run(agent.name, func(t *testing.T) {
+			e := newCLI(t)
+			t.Setenv(agent.env, agent.id)
+			e.run(0, "", "item", "add", "自动会话", "--link-session")
+			e.run(0, "", "item", "add", "命名会话", "--session", "work")
+			t.Setenv("VIBE_ATLAS_SESSION", "work")
+			e.run(0, "", "item", "add", "环境指定")
+			changes := mustDo[[]store.AIChangeEntry](t)(e.a.AIChanges(store.AIChangeFilter{}))
+			if len(changes) != 3 || changes[0].Session == "" || changes[0].Session != changes[1].Session || changes[0].Session == changes[2].Session {
+				t.Fatalf("incorrect grouping: %+v", changes)
+			}
+			for _, entry := range changes[:2] {
+				if entry.Client != "vibe-atlas-cli/"+agent.name || entry.AgentSession != "" {
+					t.Errorf("source = %q, link = %q", entry.Client, entry.AgentSession)
+				}
+			}
+			if got := e.run(0, "", "wrap-up")["text"].(string); !strings.Contains(got, "命名会话") || !strings.Contains(got, "环境指定") || strings.Contains(got, "自动会话") {
+				t.Fatal(got)
+			}
+			t.Setenv("VIBE_ATLAS_SESSION", "")
+			if got := e.run(0, "", "wrap-up")["text"].(string); !strings.Contains(got, "自动会话") || strings.Contains(got, "命名会话") {
+				t.Fatal(got)
+			}
+		})
+	}
+}
+
+func TestCLIUndoTogether(t *testing.T) {
+	e := newCLI(t)
+	list := func(f store.AIChangeFilter) []store.AIChangeEntry {
+		t.Helper()
+		return mustDo[[]store.AIChangeEntry](t)(e.a.AIChanges(f))
+	}
+	e.run(0, "", "item", "add", "独立命令一")
+	e.run(0, "", "item", "add", "独立命令二")
+	two := list(store.AIChangeFilter{})
+	if len(two) != 2 || two[0].CanUndoTogether || two[1].CanUndoTogether {
+		t.Fatal("unrelated commands offered a session undo", two)
+	}
+	e.run(0, `[{"title":"批量一"},{"title":"批量二"}]`, "item", "add", "--stdin")
+	batch := list(store.AIChangeFilter{Limit: 1})[0]
+	if !batch.CanUndoTogether || batch.Session == "" {
+		t.Fatal("one command can create multiple undoable changes", batch)
+	}
+	undo := mustDo[store.UndoResult](t)(e.a.UndoAISession(batch.Session, false))
+	if len(undo.Undone) != 2 {
+		t.Fatal(undo)
+	}
+	t.Setenv("VIBE_ATLAS_SESSION", "filtered")
+	e.run(0, "", "item", "add", "项目一")
+	e.run(0, "", "item", "add", "项目二", "--project", "另外的项目")
+	latest := list(store.AIChangeFilter{Limit: 1})[0]
+	filter := store.AIChangeFilter{ProjectID: latest.ProjectID}
+	if got := list(filter); len(got) != 1 || !got[0].CanUndoTogether {
+		t.Fatal("missing undo across filters", got)
+	}
+	mustDo[store.UndoResult](t)(e.a.UndoAIChange(latest.ID, false))
+	for _, entry := range list(store.AIChangeFilter{}) {
+		if entry.CanUndoTogether {
+			t.Fatalf("duplicate undo with one change remaining: %+v", entry)
+		}
+	}
+}
+
+func TestCLIProjectOrganization(t *testing.T) {
+	e := newCLI(t)
+	work := mustDo[store.Org](t)(e.db.CreateOrg(store.OrgDraft{Name: "Work"}))
+	p := mustDo[store.Project](t)
+	ordinary := p(e.db.AddProject(store.ProjectDraft{Name: "零碎"}, ""))
+	var chores store.Project
+	for _, project := range mustDo[[]store.Project](t)(e.db.Projects()) {
+		if project.OrgID == work.ID && project.Kind == store.KindChores {
+			chores = p(e.db.RenameProject(project.ID, "零碎"))
+		}
+	}
+	if chores.ID == 0 {
+		t.Fatal("missing chores")
+	}
+	for _, org := range []string{"Work", "work", strconv.FormatInt(work.ID, 10)} {
+		for _, name := range []string{"杂务", "chores", "零碎"} {
+			got := e.run(0, "", "project", "show", name, "--org", org)["project"].(map[string]any)
+			if got["id"] != float64(chores.ID) {
+				t.Errorf("wrong project for %s in %s: %v", name, org, got)
+			}
+		}
+	}
+	e.run(0, "", "item", "add", "公司杂务", "--project", "零碎", "--org", "work")
+	for _, ref := range []string{"当前项目", e.dir, strconv.FormatInt(ordinary.ID, 10)} {
+		e.fail("tool_error", "item", "add", "不能改错组织", "--project", ref, "--org", "Work")
+	}
+	e.fail("tool_error", "item", "add", "没有该组织", "--project", "当前项目", "--org", "不存在")
+	e.fail("tool_error", "item", "add", "名称有歧义", "--project", "零碎")
+	e.svc.SetScope(mcp.ScopeFolder)
+	e.fail(mcp.CodePermissionDenied, "item", "add", "范围外", "--project", "零碎", "--org", "Work")
+	if e.records() != 1 || len(mustDo[[]store.Item](t)(e.db.Items(chores.ID))) != 1 {
+		t.Fatal("unintended write or wrong target")
+	}
+	e.run(0, "", "projects", "--org", "Work")
+	e.run(0, "", "search", "公司杂务", "--org", "Work")
+}
+
+func TestCLIRetryHints(t *testing.T) {
+	e := newCLI(t)
+	const title = "修复 update_item 误报"
+	item := e.run(0, "", "item", "add", title)["items"].([]any)[0].(map[string]any)
+	id := strconv.FormatInt(int64(item["id"].(float64)), 10)
+	dup := e.run(1, "", "item", "add", title)["error"].(map[string]any)
+	msg := dup["message"].(string)
+	if dup["code"] != mcp.CodeDuplicate || !strings.Contains(msg, title) || !strings.Contains(msg, "vibe-atlas item note") ||
+		!strings.Contains(msg, "--allow-duplicate") || strings.Contains(msg, "用 update_item") || dup["data"] == nil {
+		t.Error(dup)
+	}
+	batch := e.run(1, `[{"title":"A"},{"title":"A"}]`, "item", "add", "--stdin")["error"].(map[string]any)
+	hint := batch["message"].(string)
+	if batch["code"] != mcp.CodeDuplicate || !strings.Contains(hint, "--stdin") || !strings.Contains(hint, "allowDuplicate") || strings.Contains(hint, "--allow-duplicate") {
+		t.Error(batch)
+	}
+	for _, tc := range []struct {
+		args []string
+		read string
+	}{
+		{[]string{"item", "note", id, "--replace", "覆盖"}, "vibe-atlas item show"},
+		{[]string{"project", "update", "--replace", "覆盖"}, "vibe-atlas project show"},
+	} {
+		for _, code := range []int{2, 1} {
+			args := tc.args
+			if code == 1 {
+				args = append(args, "--expected-updated-at", "1")
+			}
+			p := e.run(code, "", args...)["error"].(map[string]any)
+			msg := p["message"].(string)
+			if !strings.Contains(msg, tc.read) || !strings.Contains(msg, "--expected-updated-at") || strings.Contains(msg, "get_item") || strings.Contains(msg, "get_project") {
+				t.Error(p)
+			}
+			if code == 1 && (p["code"] != mcp.CodeVersionConflict || p["data"].(map[string]any)["updatedAt"] == nil) {
+				t.Error(p)
+			}
+		}
+	}
+	e.fails("create_items", map[string]any{"project": "当前项目", "items": []map[string]any{{"title": title}}}, "allowDuplicate")
+	if e.records() != 1 {
+		t.Fatal("a refused write modified records")
+	}
+}
+
+func TestCLIContextQuickGuide(t *testing.T) {
+	e := newCLI(t)
+	for _, tier := range []mcp.Tier{mcp.TierRead, mcp.TierEdit, mcp.TierFull} {
+		e.svc.SetTier(tier)
+		ctx := e.run(0, "", "context")
+		guide := ctx["guide"].(string)
+		if !strings.Contains(guide, "vibe-atlas search") || !strings.Contains(guide, "--session") ||
+			strings.Contains(guide, "vibe-atlas item add") != tier.Allows(mcp.TierEdit) ||
+			strings.Contains(guide, "vibe-atlas item status") != tier.Allows(mcp.TierFull) {
+			t.Fatalf("wrong guide for %s: %s", tier, guide)
+		}
+		for _, name := range ctx["commands"].([]any) {
+			if name == "guide" {
+				t.Error("raw MCP guide in CLI recommendations")
+			}
+		}
+	}
+	e.host.Stop()
+	out := e.run(0, "", "skill")["text"].(string)
+	if !strings.Contains(out, "vibe-atlas item add") || !strings.Contains(out, "--append") || !strings.Contains(out, "--expected-updated-at") || strings.Count(out, "\n") > 35 {
+		t.Fatal(out)
+	}
+}

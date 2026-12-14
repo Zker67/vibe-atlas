@@ -32,6 +32,9 @@ type AIChangeEntry struct {
 	Gone bool `json:"gone"`
 	// UndoneAt is when it was undone, or 0.
 	UndoneAt int64 `json:"undoneAt"`
+	// CanUndoTogether means this change and another in the same session
+	// are still pending, even if the other is outside the current filter.
+	CanUndoTogether bool `json:"canUndoTogether"`
 	// Text says what it did, such as 把「切枪卡顿」标为完成; the caller writes it.
 	Text string `json:"text"`
 	// Before and After are the fields changed, as recorded.
@@ -62,7 +65,11 @@ func (s *Store) AIChanges(f AIChangeFilter) ([]AIChangeEntry, error) {
 			CASE c.target
 				WHEN 'module' THEN (SELECT name FROM modules WHERE id = c.target_id)
 				WHEN 'project' THEN p.name
-				ELSE (SELECT title FROM items WHERE id = c.target_id) END
+				ELSE (SELECT title FROM items WHERE id = c.target_id) END,
+			CASE WHEN c.session <> '' AND c.undone_at IS NULL THEN EXISTS (
+				SELECT 1 FROM ai_changes peer
+				WHERE peer.session = c.session AND peer.id <> c.id AND peer.undone_at IS NULL
+			) ELSE 0 END
 		FROM ai_changes c LEFT JOIN projects p ON p.id = c.project_id
 		WHERE (?1 = 0 OR c.project_id = ?1) AND (?2 = '' OR c.session = ?2)
 			AND (?3 = '' OR (c.target = ?3 AND c.target_id = ?4)) AND (?6 = '' OR c.agent_session = ?6)
@@ -79,7 +86,7 @@ func (s *Store) AIChanges(f AIChangeFilter) ([]AIChangeEntry, error) {
 			title         sql.NullString
 		)
 		if err := rows.Scan(&e.ID, &e.At, &e.Client, &e.Session, &e.AgentSession, &e.Action, &e.Target, &e.TargetID, &e.ProjectID,
-			&before, &after, &e.UndoneAt, &e.ProjectName, &e.OrgID, &title); err != nil {
+			&before, &after, &e.UndoneAt, &e.ProjectName, &e.OrgID, &title, &e.CanUndoTogether); err != nil {
 			return nil, err
 		}
 		e.Before, e.After = fields(before), fields(after)

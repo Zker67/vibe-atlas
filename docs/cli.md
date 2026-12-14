@@ -8,7 +8,7 @@
 
 1. 打开 Vibe Atlas，进入 **设置 → AI 接入**。初次试用可以选「只读」。想让 AI 记待办和补备注，选「可改内容」。需要切换状态、改项目阶段或把条目移入回收站时，选「完全」。
 2. 选择 **CLI + Skill**。Windows 版已包含 `bin\vibe-atlas.exe`，点「加入 PATH」会把它所在的目录加入当前用户的 PATH。便携版请先解压到固定位置，保留 `bin` 文件夹。
-3. 在 Codex 或 Claude Code 旁点「安装 Skill」，核对文件路径后确认。Codex 使用 `~/.agents/skills/vibe-atlas/SKILL.md`，其他读取该目录的助手也能发现它。Claude Code 默认使用 `~/.claude/skills/vibe-atlas/SKILL.md`，设置过 `CLAUDE_CONFIG_DIR` 时使用该目录下的 `skills`。其他软件可复制入口文件，自行放进它支持的 Skill 目录。
+3. 在「Codex / 通用」或「Claude Code」旁点「安装 Skill」，核对文件路径后确认。前者使用 `~/.agents/skills/vibe-atlas/SKILL.md`，其他读取该目录的助手也能发现它。Claude Code 默认使用 `~/.claude/skills/vibe-atlas/SKILL.md`，设置过 `CLAUDE_CONFIG_DIR` 时使用该目录下的 `skills`。其他软件可复制入口文件，自行放进它支持的 Skill 目录。
 4. 重新打开终端和 AI 软件，在一个已绑定项目的目录运行以下命令。
 
 ```powershell
@@ -20,13 +20,15 @@ vibe-atlas context --json
 
 `doctor` 只检查正在运行的服务。连接成功时能看到程序版本、服务版本、权限、写入范围和能否识别会话。服务没启动时，`context` 等数据命令会尝试在托盘里启动应用。关闭 AI 接入后，服务拒绝访问。`skill`、`version` 和帮助始终在本地可读。
 
-如果有同名命令，核对 `Get-Command` 显示的位置。设置页可以复制检查命令，不想改 PATH 时也可以在 PowerShell 里用 `& '应用目录\bin\vibe-atlas.exe' doctor`。Agent 需要能找到正确版本的 `vibe-atlas`。
+「重新检查」按 Windows 当前的系统和用户 PATH 查找同名命令。已经打开的终端和 AI 软件仍可能使用旧环境，请在新终端核对 `Get-Command` 显示的位置。若另一个同名命令排在前面，请调整顺序或在 PowerShell 里用 `& '应用目录\bin\vibe-atlas.exe' doctor`。设置页也可以直接复制检查命令。
 
 ## 常用操作
 
-在 AI 软件里可以直接说「用 Vibe Atlas 看看这个项目有哪些待办」「把刚才的问题记成 Bug」「汇总这次对话的改动，先别打勾」。Skill 会引导它先读 `vibe-atlas skill` 获取当前版本的说明，再根据需要查看 `skill rules`、`skill concepts`、`skill workflow`、`skill tools` 或 `skill philosophy`。`skill entry` 只输出入口文件。`guide` 读取服务提供的原始 MCP 指南。
+在 AI 软件里可以直接说「用 Vibe Atlas 看看这个项目有哪些待办」「把刚才的问题记成 Bug」「汇总这次对话的改动，先别打勾」。Skill 先用 `vibe-atlas context --json` 一次获取项目、权限、常用命令和写入规则。需要离线速查时用 `vibe-atlas skill`，详细内容按需查看 `skill rules`、`skill concepts`、`skill workflow`、`skill tools` 或 `skill philosophy`。`skill entry` 只输出入口文件。兼容命令 `guide` 保留服务端的 MCP 原文。
 
-以下示例用 PowerShell。先用 `context` 确认项目。`matchedProject` 来自命令的当前工作目录，`openProject` 是主窗口正在看的项目。默认项目按目录匹配，未匹配时用 `--project` 指定项目 ID、名称或目录中的绝对路径。组织内的杂项用 `--project 杂务 --org 个人`。只限当前文件夹写入时，指定项目也不会放宽权限。
+以下示例用 PowerShell。先用 `context` 确认项目。`matchedProject` 来自命令的当前工作目录，`openProject` 是主窗口正在看的项目。默认项目按目录匹配，未匹配时用 `--project` 指定项目 ID、名称或目录中的绝对路径。只限当前文件夹写入时，指定项目也不会放宽权限。
+
+`projects` 和 `search` 可以单独用 `--org` 筛选。操作具体项目时，`--org` 与目标项目一起指定，组织名和 ID 都可用。例如把「个人」的杂务改名为「零碎」后，`items --project 零碎 --org 个人` 和 `items --project 杂务 --org 个人` 都能查到它。跨组织重名时请指定组织或直接用项目 ID。
 
 ```powershell
 vibe-atlas projects --include-finished
@@ -66,6 +68,8 @@ vibe-atlas item trash 129
 
 管道使用 UTF-8。Windows PowerShell 5.1 先在当前窗口执行 `$OutputEncoding = [System.Text.UTF8Encoding]::new($false)`。标准输入最多 1 MiB，编码后的整个请求也受服务 1 MiB 上限约束。替换正文须带刚读到的 `updatedAt`。
 
+以 Markdown 分隔线 `---` 开头的正文可直接传给 `--note`、`--append` 或 `--replace`。正文像选项时可用等号明确传值，如 `--append="--json 的用法"`，也可通过管道传入。
+
 ```powershell
 Get-Content -Raw -Encoding utf8 ./note.md | vibe-atlas item note 128 --append -
 $version = (vibe-atlas item show 128 --json | ConvertFrom-Json).item.updatedAt
@@ -83,13 +87,13 @@ Get-Content -Raw -Encoding utf8 ./note.md | vibe-atlas item note 128 --replace -
 
 ## 会话与错误
 
-- 命令优先用 `--session`，其次用 `VIBE_ATLAS_SESSION`，否则自动识别合法的 `CLAUDE_CODE_SESSION_ID` 或 `CODEX_THREAD_ID`。自定名称只用于分组，不能用 `--link-session` 猜出链接。新对话换一个名称。没有任何标识时，每条命令独立记录，`wrap-up` 会提示缺少会话。
+- 命令优先用 `--session`，其次用 `VIBE_ATLAS_SESSION`，否则自动识别合法的 `CLAUDE_CODE_SESSION_ID` 或 `CODEX_THREAD_ID`。显式分组时仍标明可识别的客户端，收尾和撤回只看指定分组，无法通过 `--link-session` 绑定外层对话。新对话换一个名称。没有任何标识时，每条命令独立记录，`wrap-up` 会提示缺少会话。
 - `--json` 在标准输出写一个对象。成功时是数据本身，失败时有 `error.code`、`error.message` 和可选的 `error.data`。普通文本模式的错误写到标准错误。退出码 0 成功，1 调用失败，2 参数错误，3 状态批量修改部分成功，查看 `items` 和 `failed`。
 - `permission_denied` 检查权限和目录。`duplicate` 先读已有条目。`user_editing` 等待用户保存。`version_conflict` 重新读取并合并。`unknown_result` 先核实是否已写入，避免重复追加。`disabled` 表示未开启 AI 接入。
-- 在「连接状态」看最近调用。CLI 执行完即断开，常驻连接列表只显示 MCP。改动记录支持逐条撤回或撤回整个会话，后者包括当前筛选范围外的改动。
+- 在「连接状态」看最近调用。CLI 执行完即断开，常驻连接列表只显示 MCP。同一会话有多个来源时，改动记录逐条标明来源。每条记录都可以单独撤回。同一会话还有多处可撤回时，显示「撤回这次会话」，包含当前筛选范围外的改动。一次批量创建也能一起撤回。
 
 ## 升级和移除
 
-应用更新时，命令和用法指南随应用一起更新。入口文件有新版本时可以在设置中更新。遇到同名的个人文件、手动修改过的入口或链接，设置页会保留原文件并提示。
+命令和用法指南随应用一起更新。若已安装旧版入口，在「设置 → AI 接入 → CLI + Skill」点「更新 Skill」，再重新打开 AI 软件。新版入口会直接用 `context --json` 获取项目和用法。遇到同名的个人文件、手动修改过的入口或链接，设置页会保留原文件并提示。
 
 移动便携版或卸载前，可以从原程序的「CLI + Skill」移除已安装的入口和 PATH 条目。即使 AI 权限已关闭也能移除。不会删除项目或改写 MCP 配置。

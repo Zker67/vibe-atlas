@@ -230,7 +230,7 @@ func listProjects(_ context.Context, c *call, in listProjectsIn) (listProjectsOu
 
 type projectIn struct {
 	Project string `json:"project" jsonschema:"项目：id、名称，或项目文件夹里的路径。「杂务」或 chores 表示当前组织的杂务（可以用 org 指定组织）。"`
-	Org     string `json:"org,omitempty" jsonschema:"项目是「杂务」时，它属于哪个组织：id 或名称。不填就是用户当前打开的组织。"`
+	Org     string `json:"org,omitempty" jsonschema:"限定项目所属组织的 id 或名称。用「杂务」或 chores 时默认当前组织。"`
 }
 
 type stageView struct {
@@ -371,7 +371,7 @@ func unblockedIn(b Backend, projectID int64) ([]free, error) {
 
 type listItemsIn struct {
 	Project string   `json:"project" jsonschema:"项目：id、名称，或项目文件夹里的路径；「杂务」表示当前组织的杂务。"`
-	Org     string   `json:"org,omitempty" jsonschema:"项目是「杂务」时属于哪个组织。"`
+	Org     string   `json:"org,omitempty" jsonschema:"限定项目所属组织的 id 或名称。"`
 	Status  []string `json:"status,omitempty" jsonschema:"只列这些状态：todo 待办 / scheduled 定时 / doing 进行中 / done 完成。不填就列出全部。"`
 	Type    []string `json:"type,omitempty" jsonschema:"只列这些类型：improve 改进 / bug / feature 新需求。"`
 	Module  string   `json:"module,omitempty" jsonschema:"只列这个模块的：模块 id 或名称；「未分类」表示没有模块的。"`
@@ -394,7 +394,7 @@ func listItems(_ context.Context, c *call, in listItemsIn) (listItemsOut, error)
 		limit = pageSize
 	}
 	if limit < 1 || limit > maxPageSize {
-		return listItemsOut{}, fmt.Errorf("limit 要在 1～%d 之间", maxPageSize)
+		return listItemsOut{}, fmt.Errorf("%s 要在 1～%d 之间", c.option("limit", "limit"), maxPageSize)
 	}
 	w, err := load(c.b)
 	if err != nil {
@@ -449,7 +449,7 @@ func listItems(_ context.Context, c *call, in listItemsIn) (listItemsOut, error)
 	start := 0
 	if in.Cursor != "" {
 		if start, err = strconv.Atoi(in.Cursor); err != nil || start < 0 || start > len(all) {
-			return listItemsOut{}, fmt.Errorf("cursor 不对，请用上一页返回的 nextCursor")
+			return listItemsOut{}, fmt.Errorf("%s 不对，请用上一页返回的 nextCursor", c.option("cursor", "cursor"))
 		}
 	}
 	end := min(start+limit, len(all))

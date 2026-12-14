@@ -48,6 +48,11 @@ export interface AIChangeEntry {
   gone: boolean;
   /** UndoneAt is when it was undone, or 0. */
   undoneAt: number;
+  /**
+   * CanUndoTogether means this change and another in the same session
+   * are still pending, even if the other is outside the current filter.
+   */
+  canUndoTogether: boolean;
   /** Text says what it did, such as 把「切枪卡顿」标为完成; the caller writes it. */
   text: string;
 }

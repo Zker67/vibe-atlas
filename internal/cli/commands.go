@@ -13,6 +13,14 @@ type command struct {
 	name, method, args, description, options string
 }
 
+// readCommand retrieves the content and version needed before replacement.
+func (c command) readCommand() string {
+	if c.method == "update_project" {
+		return "vibe-atlas project show 项目 --json"
+	}
+	return "vibe-atlas item show ID --json"
+}
+
 const (
 	projectFlags = "project org"
 	noteFlags    = "append replace expected-updated-at"
@@ -41,7 +49,7 @@ var commands = []command{
 	{"item trash", "trash_items", "ID[,ID…]", "移入回收站，子条目保留并上移", ""},
 	{"next", "start_next", "[项目]", "列出进行中和没被挡住的待办，请用户选择", "project"},
 	{"wrap-up", "wrap_up", "", "汇总这次会话，不自动修改进度", ""},
-	{"guide", "get_guide", "[主题]", "读取运行中服务的指南目录或原始主题", ""},
+	{"guide", "get_guide", "[主题]", "兼容命令，读取服务端 MCP 原文。CLI 用法见 vibe-atlas skill", ""},
 }
 
 type option struct {
@@ -55,7 +63,7 @@ var options = map[string]option{
 	"session":             {"", "名称", "跨命令复用同一个分组，优先于环境变量和自动识别的对话"},
 	"help":                {"", "", "显示命令帮助"},
 	"project":             {"project", "项目", "项目 ID、名称、文件夹里的绝对路径或「杂务」"},
-	"org":                 {"org", "组织", "列出或搜索时筛选组织，指定「杂务」时选所属组织"},
+	"org":                 {"org", "组织", "组织 ID 或名称。列出项目或搜索时筛选组织，其他命令需同时指定项目，支持改名后的杂务"},
 	"stage":               {"stage", "阶段", "planning / developing / testing / live / paused / finished"},
 	"include-finished":    {"includeFinished", "", "包括已完结的项目"},
 	"name":                {"name", "名称", "新的项目名"},

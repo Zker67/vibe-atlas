@@ -182,7 +182,7 @@ type newItemIn struct {
 
 type createItemsIn struct {
 	Project string      `json:"project" jsonschema:"记到哪个项目：id、名称，或项目文件夹里的路径；「杂务」表示当前组织的杂务。"`
-	Org     string      `json:"org,omitempty" jsonschema:"项目是「杂务」时属于哪个组织。"`
+	Org     string      `json:"org,omitempty" jsonschema:"限定项目所属组织的 id 或名称。"`
 	Items   []newItemIn `json:"items" jsonschema:"要新建的改进点，一次最多 50 条。一条有问题时整批都不建。"`
 }
 
@@ -263,7 +263,7 @@ func createItems(_ context.Context, c *call, in createItemsIn) (itemsOut, error)
 		}
 		dups, similar := findDuplicates(news, existing)
 		if len(dups) > 0 {
-			return duplicates(dups)
+			return c.duplicates(dups)
 		}
 		had := maps.Clone(w.moduleNames(p.ID))
 		items, err := c.b.CreateItems(p.ID, batch)
@@ -407,7 +407,8 @@ func updateItem(_ context.Context, c *call, in updateItemIn) (itemOutOne, error)
 	case "replace":
 		replace = true
 		if in.ExpectedUpdatedAt == 0 {
-			return itemOutOne{}, fmt.Errorf("整段替换备注时必须带 expectedUpdatedAt（先用 get_item 读到最新的备注和 updatedAt）")
+			return itemOutOne{}, fmt.Errorf("整段替换备注时必须带 %s（先用 %s 读到最新的备注和 updatedAt）",
+				c.option("expectedUpdatedAt", "expected-updated-at"), c.instruction("get_item", "item show ID --json"))
 		}
 		if len(in.Images) > 0 {
 			return itemOutOne{}, fmt.Errorf("整段替换备注时请把图片写进 note（![](image:…)），不要用 images")
@@ -617,7 +618,7 @@ func setItemStatus(_ context.Context, c *call, in setStatusIn) (setStatusOut, er
 
 type updateProjectIn struct {
 	Project           string  `json:"project" jsonschema:"项目：id、名称，或项目文件夹里的路径；「杂务」表示当前组织的杂务。"`
-	Org               string  `json:"org,omitempty" jsonschema:"项目是「杂务」时属于哪个组织。"`
+	Org               string  `json:"org,omitempty" jsonschema:"限定项目所属组织的 id 或名称。"`
 	Description       *string `json:"description,omitempty" jsonschema:"项目说明（Markdown）。默认接在原说明后面；descriptionMode 为 replace 时整段替换。"`
 	DescriptionMode   string  `json:"descriptionMode,omitempty" jsonschema:"append 追加（默认）或 replace 整段替换。替换时必须带 expectedUpdatedAt。"`
 	ExpectedUpdatedAt int64   `json:"expectedUpdatedAt,omitempty" jsonschema:"你读到的项目 updatedAt（get_project 返回）。"`
@@ -643,7 +644,8 @@ func updateProject(_ context.Context, c *call, in updateProjectIn) (projectOutOn
 	case "replace":
 		replace = true
 		if in.ExpectedUpdatedAt == 0 {
-			return projectOutOne{}, fmt.Errorf("整段替换项目说明时必须带 expectedUpdatedAt（先用 get_project 读到最新的说明和 updatedAt）")
+			return projectOutOne{}, fmt.Errorf("整段替换项目说明时必须带 %s（先用 %s 读到最新的说明和 updatedAt）",
+				c.option("expectedUpdatedAt", "expected-updated-at"), c.instruction("get_project", "project show 项目 --json"))
 		}
 	default:
 		return projectOutOne{}, fmt.Errorf("descriptionMode 只能是 append 或 replace")
@@ -716,7 +718,7 @@ func updateProject(_ context.Context, c *call, in updateProjectIn) (projectOutOn
 
 type createModuleIn struct {
 	Project string `json:"project" jsonschema:"项目：id、名称，或项目文件夹里的路径；「杂务」表示当前组织的杂务。"`
-	Org     string `json:"org,omitempty" jsonschema:"项目是「杂务」时属于哪个组织。"`
+	Org     string `json:"org,omitempty" jsonschema:"限定项目所属组织的 id 或名称。"`
 	Name    string `json:"name" jsonschema:"模块名称，比如「武器系统」「UI」。"`
 }
 
@@ -817,7 +819,7 @@ func linkItems(_ context.Context, c *call, in linkIn) (linkOut, error) {
 type moveIn struct {
 	IDs     []int64 `json:"ids" jsonschema:"要移动的改进点 id（带着它们的子改进点一起移动），一次最多 50 条。"`
 	Project string  `json:"project,omitempty" jsonschema:"移到另一个项目（放在顶层、未分类）：id、名称或路径。和 anchor 二选一。"`
-	Org     string  `json:"org,omitempty" jsonschema:"目标是「杂务」时属于哪个组织。"`
+	Org     string  `json:"org,omitempty" jsonschema:"限定目标项目所属组织的 id 或名称。"`
 	Anchor  int64   `json:"anchor,omitempty" jsonschema:"在同一个项目里，相对哪条改进点移动：它的 id。和 project 二选一。"`
 	Place   string  `json:"place,omitempty" jsonschema:"相对 anchor 的位置：before 前面 / after 后面 / inside 成为它的子改进点。"`
 }

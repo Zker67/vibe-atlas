@@ -62,7 +62,7 @@ async function undo(call: (force: boolean) => Promise<UndoResult>) {
 function undoSession(group: Group) {
   askConfirm({
     title: "撤回这次会话的全部改动？",
-    description: `将从最后一处开始，撤回 ${aiClientName(group.client)} 这次会话的改动，包括当前筛选范围外的记录。`,
+    description: "将从最后一处开始，撤回这次会话的所有改动，包括当前筛选范围外的记录。",
     body: (
       <Bullets
         items={["改过的内容改回去", "新建的改进点移进回收站", "移进回收站的放回原处"]}
@@ -78,22 +78,26 @@ function undoSession(group: Group) {
 interface Group {
   key: string;
   session: string;
-  client: string;
+  client: string | null;
   entries: AIChangeEntry[];
 }
 
 function groupsOf(list: AIChangeEntry[]): Group[] {
   const groups = new Map<string, Group>();
   for (const e of list) {
-    const key = e.session ? `${e.client}/${e.session}` : `entry/${e.id}`;
+    // UndoAISession uses only the session. A named CLI group may include
+    // commands with and without a recognizable client.
+    const key = e.session || `entry/${e.id}`;
     const group = groups.get(key);
-    if (group) group.entries.push(e);
-    else groups.set(key, { key, session: e.session, client: e.client, entries: [e] });
+    if (group) {
+      if (group.client !== e.client) group.client = null;
+      group.entries.push(e);
+    } else groups.set(key, { key, session: e.session, client: e.client, entries: [e] });
   }
   return [...groups.values()];
 }
 
-/** AI 改动记录: what AI apps changed through MCP, by connection, each undoable. */
+/** AI 改动记录: changes through CLI and MCP grouped by session. */
 export function AiChangesDialog() {
   const request = useDialogs((s) => s.aiChanges);
   return (
@@ -182,7 +186,7 @@ function AiChanges({ request }: { request: AiChangesRequest }) {
               <section key={g.key} className="flex flex-col animate-in fade-in-0">
                 <GroupHeader group={g} now={now} />
                 {g.entries.map((e) => (
-                  <ChangeRow key={e.id} entry={e} project={projectOf.get(e.projectId)} org={orgOf.get(e.orgId)} now={now} />
+                  <ChangeRow key={e.id} entry={e} showClient={g.client === null} project={projectOf.get(e.projectId)} org={orgOf.get(e.orgId)} now={now} />
                 ))}
               </section>
             ))}
@@ -197,17 +201,19 @@ function AiChanges({ request }: { request: AiChangesRequest }) {
 function GroupHeader({ group, now }: { group: Group; now: number }) {
   const first = group.entries.at(-1)!;
   const last = group.entries[0]!;
-  const left = group.entries.some((e) => !e.undoneAt);
+  const canUndoTogether = group.entries.some((e) => e.canUndoTogether);
   return (
     <div className="flex h-9 items-center gap-1.5 px-3 pt-3 pb-1 text-xs text-muted-foreground">
-      {group.client === "vibe-atlas-cli/terminal" ? <TerminalSquare className="size-3.5" /> : <AgentIcon agent={agentOf(group.client)} />}
-      <span className="font-medium text-foreground/80">{aiClientName(group.client)} · {aiTransport(group.client)}</span>
+      {group.client === null || group.client === "vibe-atlas-cli/terminal" ? <TerminalSquare className="size-3.5" /> : <AgentIcon agent={agentOf(group.client)} />}
+      <span className="font-medium text-foreground/80">
+        {group.client === null ? "多个来源" : `${aiClientName(group.client)} · ${aiTransport(group.client)}`}
+      </span>
       <span className="meta-mono">
         {formatTime(first.at, now)}
         {last.at - first.at > 60_000 && ` – ${formatTime(last.at, now).replace(/^(今天|昨天) /, "")}`}
       </span>
       <span>· {group.entries.length} 处</span>
-      {group.session && left && (
+      {canUndoTogether && (
         <Button variant="ghost" size="xs" className="ml-auto text-muted-foreground" onClick={() => undoSession(group)}>
           <Undo2 />
           撤回这次会话
@@ -235,7 +241,7 @@ function Where({ org, project, name }: { org: Org | undefined; project: Project 
   );
 }
 
-function ChangeRow({ entry, project, org, now }: { entry: AIChangeEntry; project: Project | undefined; org: Org | undefined; now: number }) {
+function ChangeRow({ entry, showClient, project, org, now }: { entry: AIChangeEntry; showClient: boolean; project: Project | undefined; org: Org | undefined; now: number }) {
   const undone = entry.undoneAt > 0;
   return (
     <div
@@ -247,6 +253,7 @@ function ChangeRow({ entry, project, org, now }: { entry: AIChangeEntry; project
           {entry.text}
         </span>
         <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+          {showClient && <span className="shrink-0">{aiClientName(entry.client)} · {aiTransport(entry.client)}</span>}
           <Where org={org} project={project} name={entry.projectName} />
           {entry.gone && !undone && entry.action !== "trash_items" && <span className="shrink-0">· 已删除</span>}
         </div>

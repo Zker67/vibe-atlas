@@ -109,40 +109,62 @@ func (w *world) org(ref string) (store.Org, error) {
 }
 
 // findProject finds a project by id, by name (ignoring the case of Latin
-// letters), or by a path in its folder. 杂务 or chores is the chores of org
-// (by id or name; "" for the one open in the main window).
+// letters), or by a path in its folder. An explicit organization always
+// constrains the result. Only the aliases 杂务 and chores default to the
+// open organization: a renamed chores project can share another's name.
 func (w *world) findProject(ref, org string) (store.Project, error) {
 	ref = strings.TrimSpace(ref)
+	org = strings.TrimSpace(org)
 	if ref == "" {
 		return store.Project{}, fmt.Errorf("请指定项目：id、名称或项目文件夹里的路径")
 	}
-	if id, err := strconv.ParseInt(ref, 10, 64); err == nil {
-		if p, ok := w.byID[id]; ok {
-			return p, nil
-		}
-		return store.Project{}, fmt.Errorf("找不到 id 为 %d 的项目", id)
-	}
-	if ref == "杂务" || strings.EqualFold(ref, "chores") {
+	alias := ref == "杂务" || strings.EqualFold(ref, "chores")
+	var target store.Org
+	if org != "" || alias {
 		o, err := w.org(org)
 		if err != nil {
 			return store.Project{}, err
 		}
-		for _, p := range w.projects {
-			if p.Kind == store.KindChores && p.OrgID == o.ID {
-				return p, nil
-			}
-		}
+		target = o
 	}
+	check := func(p store.Project) (store.Project, error) {
+		if target.ID != 0 && p.OrgID != target.ID {
+			return store.Project{}, fmt.Errorf("项目「%s」不属于组织「%s」", p.Name, target.Name)
+		}
+		return p, nil
+	}
+	if id, err := strconv.ParseInt(ref, 10, 64); err == nil {
+		if p, ok := w.byID[id]; ok {
+			return check(p)
+		}
+		return store.Project{}, fmt.Errorf("找不到 id 为 %d 的项目", id)
+	}
+	var match store.Project
 	for _, p := range w.projects {
-		if strings.EqualFold(p.Name, ref) && (p.Kind != store.KindChores || org == "" || w.orgs[p.OrgID].Name == org) {
+		if target.ID != 0 && p.OrgID != target.ID {
+			continue
+		}
+		if alias && p.Kind == store.KindChores {
 			return p, nil
 		}
+		if strings.EqualFold(p.Name, ref) {
+			if match.ID != 0 {
+				return store.Project{}, fmt.Errorf("多个组织有名为「%s」的项目或杂务，请指定组织或使用项目 ID", ref)
+			}
+			match = p
+		}
+	}
+	if match.ID != 0 {
+		return match, nil
 	}
 	if looksLikePath(ref) {
 		if p, ok := w.projectAt(ref); ok {
-			return p, nil
+			return check(p)
 		}
 		return store.Project{}, fmt.Errorf("没有项目绑定了包含「%s」的文件夹", ref)
+	}
+	if target.ID != 0 {
+		return store.Project{}, fmt.Errorf("组织「%s」里找不到项目「%s」", target.Name, ref)
 	}
 	return store.Project{}, fmt.Errorf("找不到项目「%s」。相近的项目：%s", ref, strings.Join(w.near(ref), "、"))
 }

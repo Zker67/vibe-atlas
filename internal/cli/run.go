@@ -105,7 +105,7 @@ func (app App) Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int
 func (app App) call(in invocation) (map[string]any, *problem) {
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Second)
 	defer cancel()
-	headers := mcp.CLIHeaders(in.session)
+	headers, clientName := mcp.CLIHeaders(in.session)
 	identified := headers.Get(mcp.HeaderBridge) != ""
 	if in.cmd.name == "wrap-up" && !identified {
 		return nil, &problem{Code: "session_required", Message: "无法识别本次对话。请使用本次操作时的 --session 名称。未分组的改动可在「AI 改动记录」查看。"}
@@ -113,7 +113,7 @@ func (app App) call(in invocation) (map[string]any, *problem) {
 
 	bridge := mcp.Bridge{DataDir: app.DataDir, Exe: app.Program, Headers: headers}
 	doctor := in.cmd.name == "doctor"
-	cs, err := bridge.ConnectCLI(ctx, app.Version, !doctor)
+	cs, err := bridge.ConnectCLI(ctx, app.Version, clientName, !doctor)
 	if err != nil {
 		if errors.Is(err, mcp.ErrDisabled) {
 			return nil, &problem{Code: "disabled", Message: err.Error()}
@@ -148,7 +148,7 @@ func (app App) call(in invocation) (map[string]any, *problem) {
 			code, _ := fields["code"].(string)
 			message, _ := fields["message"].(string)
 			if code != "" && message != "" {
-				return nil, &problem{Code: code, Message: message, Data: fields["data"]}
+				return nil, &problem{Code: code, Message: in.retryHint(code, message), Data: fields["data"]}
 			}
 		}
 		var messages []string
@@ -170,7 +170,6 @@ func (app App) call(in invocation) (map[string]any, *problem) {
 		}, nil
 	}
 	if method == "get_context" {
-		out["guide"] = mcp.Principles
 		allowed := make(map[string]bool)
 		tools, _ := out["tools"].([]any)
 		for _, method := range tools {
@@ -180,11 +179,12 @@ func (app App) call(in invocation) (map[string]any, *problem) {
 		}
 		var names []string
 		for _, c := range commands {
-			if allowed[c.method] || c.method == "start_next" || c.method == "wrap_up" {
+			if c.method != "get_guide" && (allowed[c.method] || c.method == "start_next" || c.method == "wrap_up") {
 				names = append(names, c.name)
 			}
 		}
 		delete(out, "tools")
+		out["guide"] = quickGuide(allowed["create_items"], allowed["set_item_status"])
 		out["commands"] = names
 		if !identified {
 			// A fresh suggestion, never a directory-wide implicit session.
@@ -194,6 +194,21 @@ func (app App) call(in invocation) (map[string]any, *problem) {
 		}
 	}
 	return out, nil
+}
+
+// Add CLI-specific recovery steps without substituting text inside titles,
+// notes or the structured details. Batch input uses JSON fields, not flags.
+func (in invocation) retryHint(code, message string) string {
+	switch code {
+	case mcp.CodeDuplicate:
+		if _, batch := in.params["items"].([]map[string]json.RawMessage); batch {
+			return message + "请合并重复项或修改标题。确需重名时，在 --stdin 数组的对应条目中设置 allowDuplicate 为 true。"
+		}
+		return message + "要补充已有条目，用 vibe-atlas item note ID --append \"内容\"。确实是另一件事时，改标题或加 --allow-duplicate。"
+	case mcp.CodeVersionConflict:
+		return fmt.Sprintf("读取后内容已改变。请用 %s 重读并合并修改，再把新的 updatedAt 传给 --expected-updated-at。", in.cmd.readCommand())
+	}
+	return message
 }
 
 func prompt(ctx context.Context, cs *sdk.ClientSession, in invocation) (map[string]any, *problem) {
