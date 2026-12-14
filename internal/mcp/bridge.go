@@ -23,8 +23,8 @@ import (
 // the bridge starts it.
 const BackgroundArg = "--background"
 
-// errDisabled is returned while the app runs with MCP off.
-var errDisabled = errors.New("Vibe Atlas 的 AI 接入没有打开：请用户在 Vibe Atlas 的 设置 → AI 接入 里选择权限（只读 / 可改内容 / 完全）后再试")
+// ErrDisabled is returned while the app runs with AI access off.
+var ErrDisabled = errors.New("Vibe Atlas 的 AI 接入没有打开：请用户在 Vibe Atlas 的 设置 → AI 接入 里选择权限（只读 / 可改内容 / 完全）后再试")
 
 // startWait is how long the bridge waits for the app it started.
 const startWait = 15 * time.Second
@@ -632,7 +632,7 @@ func (b *Bridge) find(start bool) (Info, error) {
 	info, err := ReadInfo(b.DataDir)
 	if err == nil && processAlive(info.PID) {
 		if !info.Enabled {
-			return info, errDisabled
+			return info, ErrDisabled
 		}
 		if healthy(info) {
 			return info, nil
@@ -656,7 +656,7 @@ func (b *Bridge) find(start bool) (Info, error) {
 			continue
 		}
 		if !info.Enabled {
-			return info, errDisabled
+			return info, ErrDisabled
 		}
 		if healthy(info) {
 			return info, nil

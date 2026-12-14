@@ -3,11 +3,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "mygo dev",
+    "dev": "bun run build:cli && mygo dev",
     "build": "mygo build",
     "generate": "mygo generate",
     "dev:web": "vite",
-    "build:web": "tsc --noEmit && vite build",
+    "build:cli": "go build -trimpath -ldflags \"-s -w\" -o resources/$(go env GOOS)-$(go env GOARCH)/bin/ ./cmd/vibe-atlas",
+    "build:web": "bun run build:cli && tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint"
   },

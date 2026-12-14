@@ -49,7 +49,8 @@ bun run build
 
 | 文件 | 说明 |
 |---|---|
-| `Vibe Atlas.exe` | 免安装版，可以直接运行；复制到别处时把同目录的 `icon.png`、`tray.png` 一起带上 |
+| `Vibe Atlas.exe` | 免安装版，复制到别处时一起带上 `icon.png`、`tray.png` 和 `bin/` |
+| `bin/vibe-atlas.exe` | 配套控制台程序，`bun run build:cli` 编译到对应平台资源目录，开发和打包时自动运行 |
 | `vibe-atlas-setup-<版本>-amd64.exe` | 安装包 |
 
 程序没有代码签名，第一次运行时 Windows SmartScreen 可能拦截：点「更多信息」→「仍要运行」。
@@ -74,6 +75,8 @@ bun run build
 程序侧：按设置 → 更新 里的「自动检查更新」检查（默认启动约 3 秒后检查一次；定时检查时之后按间隔检查），取清单时地址带随机参数（`?t=`），避开中间缓存的旧跳转；github.com 的下载地址 6 秒内不响应或出错时，改走 GitHub API（`api.github.com/repos/Zker67/vibe-atlas/releases/...`，不登录每小时 60 次，只有第一条路失败时才用）取同一个文件；网络问题或 5xx 时自动重试，共 3 次；点「去更新」下载更新包，校验签名后替换程序所在文件夹里的文件（正在运行的 exe 先改名挪开，下次启动时删掉），再自动重启。安装包装在 `%LOCALAPPDATA%\Programs\Vibe Atlas`，用户自己能写，不需要管理员权限。开发模式、不带签名打包的版本、放在不能写入的文件夹里的程序不检查。
 
 ## 打包后冒烟测试
+
+只验证 AI 接入时，在下述隔离目录配置之外再设置 `VIBE_ATLAS_SMOKE_AI=1`。这条路径跳过剪贴板等无关检查，使用真实的 MCP 转接和打包的 CLI，覆盖中文标准输入、跨进程收尾、来源标记、两种接入方式切换和按会话撤回。不会安装 Skill 或修改 PATH。
 
 不显示窗口，自动检查两个页面能加载、能调用 Go、能跟随事件刷新，结果写成 JSON。一定要指定一个单独的数据目录，最好也给页面一个单独的 WebView 目录：
 
@@ -108,7 +111,7 @@ WEBVIEW2_USER_DATA_FOLDER='<临时目录>\webview' VIBE_ATLAS_DATA_DIR='<临时�
 | 回收站保留天数 | 30 天（可选 7 / 90 天、一直保留） | 设置 → 数据 |
 | 子改进点沿用上级的链接 | 打开 | 设置 → 改进点 |
 | 会话来源 | 不使用（可选 Claude Code / Codex / codeg，一次一个） | 设置 → 改进点 |
-| AI 接入（MCP） | 关闭（可选只读 / 可改内容 / 完全）；写入范围默认全部项目（可选只限当前文件夹的项目） | 设置 → AI 接入 |
+| AI 接入（CLI + Skill、MCP） | 关闭（可选只读 / 可改内容 / 完全）；写入范围默认全部项目（可选只限当前文件夹的项目） | 设置 → AI 接入 |
 | 自动检查更新 | 启动时检查（可选不自动检查、定时检查：每小时 / 每 6 小时 / 每天）；下载要点「去更新」 | 设置 → 更新 |
 
 设置存在数据库的 `settings` 表里，没有单独的配置文件。开机自动启动例外：它记在系统里（Windows 是当前用户注册表 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 的一项，命令带 `--mygo-opened-at-login`，带这个参数启动时不弹主窗口），每次都从系统读。环境变量只用于开发和测试：
@@ -124,7 +127,11 @@ WEBVIEW2_USER_DATA_FOLDER='<临时目录>\webview' VIBE_ATLAS_DATA_DIR='<临时�
 
 会话来源从各软件自己的位置只读，同样认这些软件的环境变量：Claude Code 是 `CLAUDE_CONFIG_DIR`（默认 `~/.claude`，读 `projects/`），Codex 是 `CODEX_HOME`（默认 `~/.codex`，读 `sessions/` 和 `session_index.jsonl`），codeg 是 `CODEG_DATA_DIR`（默认 Windows `%AppData%\app.codeg`、macOS `~/Library/Application Support/app.codeg`，读 `codeg.db`）。打开 Claude Code 会话要能找到 `claude` 命令：先找 PATH，再找 `~/.local/bin`、`~/.claude/local`。
 
-## AI 接入（MCP）
+## AI 接入
+
+CLI + Skill 的安装、检查、命令示例、退出码和移除见 [CLI 指南](./cli.md)。终端程序支持 `vibe-atlas mcp` 转接，已有 MCP 用户可继续使用桌面程序的原始命令。
+
+### MCP
 
 在设置 → AI 接入 里选权限（默认关闭），再复制接入命令在终端里运行一次：
 
@@ -140,8 +147,8 @@ codex mcp add vibe-atlas -- "<程序路径>" mcp                                
 | 端口 | `127.0.0.1:47767`，被占用时随机换一个，设置页显示实际端口 |
 | `mcp.json` | 在数据目录：开着时有 `pid`、`port`、`token`、`version`；关闭时 `enabled` 为 `false`；程序退出时删除 |
 | token | 第一次开启时生成，存在数据库的 `settings` 表；设置页可以重新生成（HTTP 方式接入的要重新配置，命令接入的不受影响） |
-| 写入范围 | 设置 → AI 接入 →「写入范围」：全部项目（默认）或只限当前文件夹的项目。后者按 AI 软件启动时所在的文件夹认项目，只放行那个项目和它所在组织的杂务；直接连 HTTP 时没有文件夹，什么都改不了 |
-| 会话 | 服务端旧协议的会话空闲 30 分钟关闭。转接每 5 分钟 `ping` 一次保住它，没保住也会自己重连；直接连 HTTP 的客户端空闲超过 30 分钟后要自己重新 `initialize`（收到 404 时）。改动记录里的「一次会话」是一次转接，程序中途重启不拆开 |
+| 写入范围 | 设置 → AI 接入 →「写入范围」：全部项目（默认）或只限当前文件夹的项目。后者按 MCP 转接启动时或 CLI 执行命令时的文件夹认项目，只放行那个项目和它所在组织的杂务；直接连 HTTP 时没有文件夹，什么都改不了 |
+| 会话 | 服务端旧协议的会话空闲 30 分钟关闭。转接每 5 分钟 `ping` 一次保住它，没保住也会自己重连；直接连 HTTP 的客户端空闲超过 30 分钟后要自己重新 `initialize`（收到 404 时）。MCP 转接重连后归组不变。CLI 按真实对话或显式名称分组，未识别时每次独立记录 |
 | 调试 | 用 MCP Inspector：`npx @modelcontextprotocol/inspector "<程序路径>" mcp`，或用设置页「HTTP 方式」给的地址和请求头连 Streamable HTTP |
 | 改动记录 | 表 `ai_changes`，保留 90 天，每小时清理；界面在 设置 → AI 接入 →「改动记录」，可以逐条或按会话撤回 |
 | 提示词 | `start_next`、`wrap_up`；Claude Code 里是 `/vibe-atlas:start_next`、`/vibe-atlas:wrap_up`（服务名按接入时起的名字） |

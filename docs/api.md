@@ -2,7 +2,7 @@
 
 > 本文件维护项目的接口、数据结构和跨模块合同。
 
-对外只有一个给 AI 编程软件用的 MCP 接口（默认关闭，只监听本机，见下面「MCP」一节）。程序自己发起的对外请求只有检查和下载更新：读 `Zker67/vibe-atlas` 的 GitHub Releases 里公开的清单和更新包；此外只在用户操作时下载图片（`saveImageFrom`：粘贴网页内容里的图片、网络图片的「保存到本地」；网络图片点「加载」时由页面直接请求）。唯一的内部接口是：前端通过 MyGo 生成的 TypeScript 客户端 [`src/mygo.ts`](../src/mygo.ts) 调用 Go 端绑定的 `Atlas` 服务（[`atlas.go`](../atlas.go)）。
+CLI + Skill 和 MCP 共用一个本机 MCP 接口（默认关闭，只监听本机，见下面「MCP」一节）。程序自己发起的对外请求只有检查和下载更新：读 `Zker67/vibe-atlas` 的 GitHub Releases 里公开的清单和更新包；此外只在用户操作时下载图片（`saveImageFrom`：粘贴网页内容里的图片、网络图片的「保存到本地」；网络图片点「加载」时由页面直接请求）。唯一的内部接口是：前端通过 MyGo 生成的 TypeScript 客户端 [`src/mygo.ts`](../src/mygo.ts) 调用 Go 端绑定的 `Atlas` 服务（[`atlas.go`](../atlas.go)）。
 
 - `src/mygo.ts` 由 `bun run generate` 生成，不要手改；Go 端方法、类型、事件和注释改了以后重新生成。
 - Go 端报错时，错误信息是写给用户看的中文，前端原样显示。
@@ -35,6 +35,7 @@
 | 检查更新 | `updateState`、`checkForUpdates`、`installUpdate`、`setUpdateCheck` | 在 [`updates.go`](../updates.go)。`checkForUpdates` 是用户手动检查：不能自动更新的版本报「不能自动更新」，检查失败报「检查更新失败：<原因>」（网络问题和 5xx 先自动重试，共 3 次）。`setUpdateCheck(check, hours)`：`check` 为 `off` / `launch` / `interval`，`hours` 只收 `1`、`6`、`24`（不论哪种方式都保存），立刻生效。`installUpdate` 立刻返回，在后台下载、校验签名、替换，经 `updateChanged` 报告进度，装好后自动重启；还没找到新版本时报错 |
 | AI 改动记录 | `aiChanges`、`undoAIChange`、`undoAISession` | 在 [`mcp_host.go`](../mcp_host.go)。`aiChanges(filter)`：`AIChangeFilter` 的 `projectId`、`session`、`agentSession`（AI 软件的一个对话）、`target` + `targetId`（某一条或某个项目），都为零值时列全部，最后的在前，`limit` 为 `0` 时最多 500 条；返回 `AIChangeEntry[]`，`text` 是写好的一句话。`undoAIChange(id, force)` 撤回一条，`undoAISession(session, force)` 撤回一次转接里还没撤回的全部（最后一处先撤），都在一个事务里；返回 `UndoResult`。不带 `force` 时，只要有冲突（AI 改过之后对象又被改过）就什么都不做、返回冲突；带 `force` 时照样撤回。撤回后发 `changed` |
 | AI 接入 | `setMCPTier`、`setMCPScope`、`mcpStatus`、`mcpSetup`、`regenerateMCPToken`、`setEditing` | 在 [`mcp_host.go`](../mcp_host.go)。`setMCPTier(tier)` 收 `off` / `read` / `edit` / `full`，`off` 时停止服务，其他档位开启服务（第一次开启时生成 token）并按档位增删工具，发 `settingsChanged`，返回 `Settings`。`setMCPScope(scope)` 收 `all` / `folder`（写入范围，见下面「MCP」），立即生效，发 `settingsChanged`，返回 `Settings`。`mcpStatus()` 返回 `MCPStatus`，设置页打开时每 3 秒问一次。`mcpSetup(client)` 返回接入方式的文字：`claude-code` 是 `claude mcp add --scope user --transport stdio vibe-atlas -- "<程序路径>" mcp`，`codex` 是 `codex mcp add vibe-atlas -- "<程序路径>" mcp`，`json` 是 `mcpServers` 配置，`http` 是地址和带 token 的请求头（以及 Claude Code 的 HTTP 接入命令）。`regenerateMCPToken()` 换 token，服务用新 token 重开；转接在下一次调用时读到新 token 接着用。`setEditing(kind, id, on)`：`kind` 为 `note`（改进点的备注）或 `description`（项目说明），编辑器获得焦点时 `on` 为真、之后每分钟再报一次，失焦且保存完、或编辑器关闭时为假；10 分钟没再报算结束；这期间 MCP 改这段文字返回 `user_editing` |
+| CLI + Skill | `cliSetup`、`setCLIIntegration`、`cliSkill` | [cli_setup.go](../cli_setup.go) 提供命令和 Skill 状态、安装或移除、读取入口。`setCLIIntegration(target, install)` 只接受 `path`、`codex`、`claude` 三个固定目标，页面不能指定任意写入路径。 |
 | 快速记录 | `captureItem`、`openCapture`、`hideCapture`、`showMain` | `captureItem` 同 `createItem`，并记住这次的项目；小窗会一起传可选的 `note`、`deeplink`、`status`。`openCapture(projectId, moduleId, status)` 是队列分组的 `+`：呼出小窗并预设项目、模块（`0` 为未分类）和状态（`""` 当作 `todo`，其他未知状态报错），项目不存在时报错 |
 
 ## 事件
@@ -83,6 +84,14 @@
 
 状态切换时的时间规则：变成进行中记录 `startedAt` 并清空 `doneAt`；变成完成记录 `doneAt`；退回待办两者都清空。`reopenItem` 把完成的改进点送回完成前的状态：`startedAt` 不为 0（在进行中时完成）就回到进行中并保留 `startedAt`，否则回到待办；只清空 `doneAt`，不是完成的不变。
 
+## CLI
+
+[命令行合同和示例](./cli.md)覆盖标准输入、JSON 输出、退出码和会话。`bin/vibe-atlas.exe` 以独立参数调用 `Vibe Atlas.exe cli`，特殊命令 `mcp` 直接转给已有的 stdio 入口。数据操作通过同一个本机 MCP 服务调用一次工具或获取提示词，关闭连接，不重发结果不明的写入。
+
+- `context --json` 的 `commands` 按实际开放的工具生成，`suggestedSession` 只在没有身份时提供。显式的 `--session` 或 `VIBE_ATLAS_SESSION` 优先于对话链接。稳定标识由来源和名称或对话链接的摘要生成，放入 `X-Vibe-Atlas-Bridge` 用于撤回。
+- `client` 使用 `vibe-atlas-cli/codex`、`vibe-atlas-cli/claude` 或 `vibe-atlas-cli/terminal`。底层调用仍是 MCP，`ai_changes.source` 不变。`mcpStatus().lastCall` 在内存中保存最近一次请求的来源和时间，不保存参数。
+- 业务错误保留现有 MCP 错误文本，并在 `_meta["vibe-atlas/error"]` 中提供结构化的 `code`、`message` 和可选 `data`。
+
 ## MCP
 
 给 Claude Code、Codex 这类 AI 编程软件用的接口，代码在 [`internal/mcp`](../internal/mcp/README.md)，接进程序在 [`mcp_host.go`](../mcp_host.go)。默认关闭；设置 → AI 接入 选了权限后，程序在窗口就绪后于后台开启服务。
@@ -103,7 +112,7 @@
 | 错误 | 规则错误原样返回 `store` 的中文信息；四种固定错误码写在错误文字开头并附 JSON：`permission_denied`（附当前和需要的档位；写入范围不允许时附 `scope`、`target`、`matched`）、`user_editing`（用户正在编辑这条备注或项目说明）、`version_conflict`（附当前内容和 `updatedAt`）、`duplicate`（附 `duplicates`：每条的 `index`（从 1 起）、`title`、已有的 `existing`；和这一批前面重复时 `existing.id` 为 `0`） |
 | 留痕 | 每次写都记一条 `ai_changes`（客户端名称、会话、AI 软件的对话、工具、改前改后的字段、改之前的 `updated_at`）；改内容和状态的，`at` 等于对象改完后的 `updated_at`，界面据此标出「AI 改过」；移动和前置不改 `updated_at`，只记下来，不出标记。保留 90 天。记录和业务改动在同一个事务里，记录写不上整次回滚。`session` 是一次转接（转接的 `X-Vibe-Atlas-Bridge`；直连 HTTP 时是服务端的会话），程序中途重启也不变；`agent_session` 是 AI 软件的对话链接（`X-Vibe-Atlas-Agent-Session`，没有时为空） |
 | 提示词 | `start_next(project?)`：项目取参数，没有就按转接带来的工作目录匹配，再没有用主窗口打开的项目；列出进行中和没被前置挡住的待办（「可以开始」的标 ★ 排在前面，最多 30 条），说明流程（等用户选、标为进行中、整理成提示词、链接对话）。`wrap_up`：列出这次对话的改动（`Describe` 写的句子；有对话链接时按 `agent_session` 找，隔天接着聊也算，没有时按这次转接），进行中的分成「这次对话在做的」和「其他进行中的」，只让 AI 问前者要不要标完成，说明收尾流程。档位不是 `off` 时提供，文字按档位写（不能改状态时让用户自己改），档位变化时发 `prompts/list_changed` |
-| 转接带的信息 | 转接在每个请求上加 `X-Vibe-Atlas-Bridge`（转接进程启动时随机生成的十六进制 id，同一次转接的改动算一次会话）、`X-Vibe-Atlas-Cwd`（工作目录，URL 转义）和 `X-Vibe-Atlas-Agent-Session`（AI 软件的对话链接：读环境变量 `CLAUDE_CODE_SESSION_ID`，Claude Code 给它启动的 MCP 服务都设了；也认 `CODEX_THREAD_ID`，Codex 目前不传）。`linkSession` 先用这个链接；没有时，Claude Code / Codex 按工作目录找 30 分钟内改过的最新对话；都没有就报错。「这次对话在做的」（`mine`）：进行中的改进点里，链接就是这个对话的，或这次对话（有对话链接按它，没有按这次转接）改过、还没撤回的。服务端只认格式对的值：转接 id 最长 64 位十六进制，对话链接要能解析成会话、最长 4096 字节，工作目录最长 4096 字节 |
+| 转接带的信息 | 转接在每个请求上加 `X-Vibe-Atlas-Bridge`（转接进程启动时随机生成的十六进制 id，同一次转接的改动算一次会话）、`X-Vibe-Atlas-Cwd`（工作目录，URL 转义）和 `X-Vibe-Atlas-Agent-Session`（AI 软件的对话链接：读环境变量 `CLAUDE_CODE_SESSION_ID`，Claude Code 给它启动的 MCP 服务都设了；也认 `CODEX_THREAD_ID`，以实际传入为准）。`linkSession` 先用这个链接；没有时，Claude Code / Codex 按工作目录找 30 分钟内改过的最新对话；都没有就报错。「这次对话在做的」（`mine`）：进行中的改进点里，链接就是这个对话的，或这次对话（有对话链接按它，没有按这次转接）改过、还没撤回的。服务端只认格式对的值：转接 id 最长 64 位十六进制，对话链接要能解析成会话、最长 4096 字节，工作目录最长 4096 字节 |
 
 ## 数据库
 
@@ -119,7 +128,7 @@ SQLite 文件，表结构在 [`internal/store/store.go`](../internal/store/store
 | `trash` | 回收站：删除时的整行内容，加上 `batch`、`deleted_at`、`item_id`（恢复时用回这个 id；新改进点的 id 跳过回收站里的，所以不会被占用）、当时的上级 `parent_id` 和它的 `parent_created`（创建时间，分辨后来占用同一 id 的条目）、在同级里的位置 `place`、`lifted`（上移的子改进点）和 `carried`（它带着完成的条目），后两项是 `{"id","created"}` 的 JSON 列表；`deps` 是它的前置和后续（`{"id","created","next"}`，`next` 为真表示对方等它），`canvas_x`、`canvas_y` 是它在流程图上的位置（没存过时为空）。删除项目时一起删除；模块、上级不设外键，恢复时检查还在不在 |
 | `item_deps` | 前置：`to_id` 等 `from_id`，`(from_id, to_id)` 是主键，两条不能相同；两头外键级联删除（彻底删除改进点或删除项目时一起删掉）。同一个项目、不绕圈、不是上下级由 `internal/store/deps.go` 在建立时检查 |
 | `item_canvas` | 改进点在流程图上的位置（`x`、`y`，像素），外键级联删除；移到其他项目时清掉 |
-| `ai_changes` | AI 通过 MCP 做的改动：`at`、`source`（目前只有 `mcp`）、`client`、`action`、`target`（`item` / `project` / `module` / `dep`）、`target_id`、`project_id`、`before`、`after`（改了的字段，JSON；移动记下原来的项目、上级、模块和前后两条）、`session`（一次转接）、`agent_session`（AI 软件的对话链接，没有时 `''`）、`prev_at`（改之前的 `updated_at`，撤回时放回去）、`undone_at`（撤回时间）。不设外键，对象删了记录还在；按 `(target, target_id, at)`、`at`、`(session, id)` 建索引，`agent_session` 不为空的按 `(agent_session, id)` 建部分索引；超过 90 天的每小时清理；`before` / `after` 里的 `image:` 算作图片的引用 |
+| `ai_changes` | AI 通过两种入口调用本机服务做的改动：`at`、`source`（目前只有 `mcp`）、`client`、`action`、`target`（`item` / `project` / `module` / `dep`）、`target_id`、`project_id`、`before`、`after`（改了的字段，JSON；移动记下原来的项目、上级、模块和前后两条）、`session`（一次转接）、`agent_session`（AI 软件的对话链接，没有时 `''`）、`prev_at`（改之前的 `updated_at`，撤回时放回去）、`undone_at`（撤回时间）。不设外键，对象删了记录还在；按 `(target, target_id, at)`、`at`、`(session, id)` 建索引，`agent_session` 不为空的按 `(agent_session, id)` 建部分索引；超过 90 天的每小时清理；`before` / `after` 里的 `image:` 算作图片的引用 |
 | `settings` | 键值对：快捷键、主题、背景图片的文件名和显示方式、毛玻璃、窗口不透明度、当前项目、当前组织、上次快速记录的项目、回收站保留天数、自动检查更新的方式和间隔、AI 接入的档位（`mcpTier`）、写入范围（`mcpScope`）和 token（`mcpToken`） |
 
 连接参数：外键开启、WAL、`synchronous=FULL`，单连接。

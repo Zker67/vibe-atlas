@@ -77,6 +77,9 @@ func (c *call) sessionLink() (string, error) {
 	if _, _, ok := sessions.Parse(c.agentSession); ok {
 		return c.agentSession, nil
 	}
+	if isCLI(c.client) {
+		return "", errors.New("当前 CLI 没有收到对话链接。请用 --deeplink 指定真实链接，或省略 --link-session。")
+	}
 	name := strings.ToLower(c.client)
 	src := sessions.None
 	switch {
@@ -590,6 +593,11 @@ func setItemStatus(_ context.Context, c *call, in setStatusIn) (setStatusOut, er
 			return nil
 		})
 		if err != nil {
+			if len(ids) == 1 {
+				// Preserve structured permission and conflict details for a
+				// single change. There are no other results to aggregate.
+				return out, err
+			}
 			out.Failed = append(out.Failed, failure{ID: id, Error: err.Error()})
 			continue
 		}

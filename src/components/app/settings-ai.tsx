@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { Atlas, type MCPStatus, type Scope, type Settings, type Tier } from "@/mygo";
 import { run, runOk } from "@/lib/api";
+import { formatTime } from "@/lib/time";
 import { MCP_ABILITIES, TIERS, tierAllows, tierInfo } from "@/lib/labels";
 import { cn } from "@/lib/utils";
 import { copyText } from "@/components/editor/live-preview";
@@ -25,6 +26,8 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useAtlas } from "@/state/atlas";
 import { askConfirm, openAiChanges, openHelp } from "@/state/dialogs";
 import { AgentIcon } from "./agent-icon";
+import { CliConnect } from "./cli-connect";
+import { aiClientName, aiTransport } from "./item-marks";
 import { Bullets } from "./bullets";
 import { SettingCard } from "./setting-card";
 import { toast } from "sonner";
@@ -50,7 +53,7 @@ function saveScope(scope: Scope) {
   void run(Atlas.setMCPScope(scope)).then((s) => s && useAtlas.setState({ settings: s }));
 }
 
-/** 设置 → AI 接入: how far AI apps may go through MCP, and how to connect them. */
+/** Both entry points use the same permissions and local service. */
 export function AiPanel({ settings }: { settings: Settings }) {
   const tier = settings.mcpTier;
   const status = useMCPStatus();
@@ -59,8 +62,8 @@ export function AiPanel({ settings }: { settings: Settings }) {
     const next = v as Tier;
     if (tier === "off") {
       askConfirm({
-        title: "让 AI 通过 MCP 使用 Vibe Atlas？",
-        description: "连上的 AI 软件（如 Claude Code、Codex）按这个权限读写 Vibe Atlas。",
+        title: "允许 AI 使用 Vibe Atlas？",
+        description: "CLI 和 MCP 共用这份权限，只在本机生效。",
         body: <TierConsent tier={next} />,
         confirmText: "开启",
         onConfirm: () => saveTier(next),
@@ -71,7 +74,7 @@ export function AiPanel({ settings }: { settings: Settings }) {
   };
   return (
     <>
-      <SettingCard title="AI 接入（MCP）" description="让 Claude Code、Codex 等 AI 编程软件读写 Vibe Atlas。只在本机开放，带 token 校验。">
+      <SettingCard title="AI 权限" description="CLI 和 MCP 共用本机服务和权限，关闭后两种方式都不能访问项目。">
         <ToggleGroup type="single" variant="outline" size="sm" className="self-start" value={tier} onValueChange={pick}>
           {TIERS.map((t) => (
             <ToggleGroupItem key={t.value} value={t.value} title={t.hint}>
@@ -87,7 +90,7 @@ export function AiPanel({ settings }: { settings: Settings }) {
         )}
       </SettingCard>
       {tier !== "off" && <ScopeCard scope={settings.mcpScope} canWrite={tier !== "read"} />}
-      {tier !== "off" && <ConnectCard status={status} />}
+      <ConnectCard status={status} enabled={tier !== "off"} />
       {tier !== "off" && <StatusCard status={status} />}
       <div className="flex items-center gap-4 px-1">
         <button
@@ -212,8 +215,8 @@ function ScopeCard({ scope, canWrite }: { scope: Scope; canWrite: boolean }) {
         <Bullets
           items={[
             SCOPES.find((s) => s.value === scope)!.hint,
-            scope === "folder" && "按 AI 软件启动时所在的文件夹认项目",
-            scope === "folder" && "在没绑定项目的文件夹里打开的对话，什么都改不了",
+            scope === "folder" && "CLI 按执行命令的目录，MCP 按转接启动时的目录匹配项目",
+            scope === "folder" && "目录没绑定项目时，什么都改不了",
             "这是护栏，不是安全边界：本机上能读到 token 的程序照样能连",
           ]}
         />
@@ -243,7 +246,27 @@ function useMCPStatus(): MCPStatus | null {
   return status;
 }
 
-function ConnectCard({ status }: { status: MCPStatus | null }) {
+function ConnectCard({ status, enabled }: { status: MCPStatus | null; enabled: boolean }) {
+  const [method, setMethod] = useState("cli");
+  return (
+    <SettingCard title="接入方式" description="两种方式可以并存。每个 AI 软件接入一种即可。">
+      <ToggleGroup type="single" variant="outline" size="sm" className="self-start" value={method} onValueChange={(v) => v && setMethod(v)}>
+        <ToggleGroupItem value="cli"><TerminalSquare /> CLI + Skill</ToggleGroupItem>
+        <ToggleGroupItem value="mcp"><Plug /> MCP</ToggleGroupItem>
+      </ToggleGroup>
+      {method === "cli" ? (
+        <CliConnect enabled={enabled} />
+      ) : enabled ? (
+        <McpConnect />
+      ) : (
+        <p className="text-xs text-muted-foreground">先在上面选择权限，再复制 MCP 接入命令。</p>
+      )}
+      {status?.dev && <p className="text-xs text-feature">这是开发版，数据与安装版分开。</p>}
+    </SettingCard>
+  );
+}
+
+function McpConnect() {
   const [client, setClient] = useState<Client>("claude-code");
   const [text, setText] = useState("");
   const [http, setHttp] = useState(false);
@@ -258,10 +281,6 @@ function ConnectCard({ status }: { status: MCPStatus | null }) {
   }, [client, http]);
   const command = !http && client !== "json";
   return (
-    <SettingCard
-      title="接入 AI 软件"
-      description="推荐用命令接入：Vibe Atlas 没开时会在托盘里静默启动，不用管端口和 token。"
-    >
       <ol className="flex flex-col gap-3.5">
         <ConnectStep n={1} title={http ? "直接连 HTTP 地址" : "选你用的 AI 软件"}>
           <div className="flex flex-wrap items-center gap-2">
@@ -271,7 +290,8 @@ function ConnectCard({ status }: { status: MCPStatus | null }) {
               size="sm"
               value={http ? "" : client}
               onValueChange={(v) => {
-                if (!v) return;
+                if (!v || (v === client && !http)) return;
+                setText("");
                 setClient(v as Client);
                 setHttp(false);
               }}
@@ -283,7 +303,10 @@ function ConnectCard({ status }: { status: MCPStatus | null }) {
                 </ToggleGroupItem>
               ))}
             </ToggleGroup>
-            <Button variant="ghost" size="sm" className="ml-auto text-muted-foreground" aria-pressed={http} onClick={() => setHttp((h) => !h)}>
+            <Button variant="ghost" size="sm" className="ml-auto text-muted-foreground" aria-pressed={http} onClick={() => {
+              setText("");
+              setHttp((h) => !h);
+            }}>
               <TerminalSquare />
               {http ? "返回推荐方式" : "HTTP 方式"}
             </Button>
@@ -315,8 +338,6 @@ function ConnectCard({ status }: { status: MCPStatus | null }) {
           <p className="text-xs text-muted-foreground">在下面的「连接状态」里看到它，就是连上了。</p>
         </ConnectStep>
       </ol>
-      {status?.dev && <p className="text-xs text-feature">这是开发版：它的数据和安装版分开，接入的也是开发版的数据。</p>}
-    </SettingCard>
   );
 }
 
@@ -359,7 +380,7 @@ function StatusCard({ status }: { status: MCPStatus | null }) {
       <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-sm">
         <dt className="text-muted-foreground">本机端口</dt>
         <dd className="meta-mono">{status?.port ? status.port : "未开启"}</dd>
-        <dt className="text-muted-foreground">已连接</dt>
+        <dt className="text-muted-foreground">MCP 连接</dt>
         <dd>
           {clients.length === 0 ? (
             <span className="text-muted-foreground">暂无</span>
@@ -373,6 +394,12 @@ function StatusCard({ status }: { status: MCPStatus | null }) {
               ))}
             </span>
           )}
+        </dd>
+        <dt className="text-muted-foreground">最近调用</dt>
+        <dd>
+          {status?.lastCall.since
+            ? `${aiClientName(status.lastCall.name)} · ${aiTransport(status.lastCall.name)} · ${formatTime(status.lastCall.since)}`
+            : "暂无"}
         </dd>
         <dt className="text-muted-foreground">近 24 小时</dt>
         <dd>

@@ -1146,7 +1146,7 @@ function AiSection() {
       id="ai"
       lead={
         <>
-          在 <Path to={["设置", "AI 接入"]} /> 选好权限后，Claude Code、Codex 等 AI 编程软件可以通过 MCP 读取和修改 Vibe Atlas。默认关闭。
+          在 <Path to={["设置", "AI 接入"]} /> 选好权限后，Claude Code、Codex 等 AI 编程软件可以通过 CLI + Skill 或 MCP 读写项目。两种方式共用权限，默认关闭。
         </>
       }
     >
@@ -1162,7 +1162,7 @@ function AiSection() {
             <Points key="r">
               <li>没有你的明确要求，不改状态、不打勾完成</li>
               <li>新想法记成新的改进点</li>
-              <li>备注只追加</li>
+              <li>备注默认追加，替换时须核对版本</li>
               <li>改完告诉你改了什么</li>
             </Points>,
           ],
@@ -1192,7 +1192,7 @@ function AiSection() {
           [
             "连接状态",
             <>
-              在 <Path to={["设置", "AI 接入"]} />：连着哪些 AI、近 24 小时改了几次
+              在 <Path to={["设置", "AI 接入"]} /> 查看 MCP 连接、最近调用和近 24 小时的改动次数
             </>,
           ],
         ]}
@@ -1205,13 +1205,13 @@ function AiSection() {
           [
             "开始下一条",
             <>
-              斜杠命令 <Code>/vibe-atlas:start_next</Code>：AI 列出可以开始的改进点让你挑，选定后标为进行中，整理成提示词开工
+              用 <Code>vibe-atlas next</Code> 或 Claude Code 的 <Code>/vibe-atlas:start_next</Code> 列出能做的改进点，由你选定后再开始
             </>,
           ],
           [
             "收尾",
             <>
-              斜杠命令 <Code>/vibe-atlas:wrap_up</Code>：AI 汇总这次对话改了什么，问你哪些标完成，把遗留问题记成改进点
+              用 <Code>vibe-atlas wrap-up</Code> 或 Claude Code 的 <Code>/vibe-atlas:wrap_up</Code> 汇总这次对话的改动，由你决定哪些标完成
             </>,
           ],
           ["链接对话", "让 AI 把当前对话链接到改进点，以后在 Vibe Atlas 里点它回到这次对话"],
@@ -1221,7 +1221,9 @@ function AiSection() {
 
       <Sub>接入</Sub>
       <Points>
-        <li>推荐用设置里给出的命令接入：AI 软件会启动 Vibe Atlas 程序本身来转接。</li>
+        <li>CLI + Skill 适合能执行命令的 AI 软件。在设置中把命令目录加入 PATH，安装对应的 Skill，重新打开 AI 软件。</li>
+        <li>使用 MCP 时，按设置页的提示复制接入命令或配置。已有 MCP 配置可以继续使用。</li>
+        <li>CLI 没有识别出对话时，沿用 <Code>vibe-atlas context --json</Code> 建议的 <Code>--session</Code> 名称，以便收尾和一起撤回。</li>
         <li>Vibe Atlas 没开时，会在托盘里静默启动。</li>
         <li>在绑定了文件夹的项目目录里工作时，AI 能自动认出是哪个项目。</li>
       </Points>

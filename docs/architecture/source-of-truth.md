@@ -27,7 +27,7 @@
 | 外部文档、标准、教程、资料链接 | `references/external-docs/` | 当前项目事实应沉淀到 `docs/` |
 | 外部代码库、参考实现、对比分析 | `references/external-repos/` | 采纳后的当前实现事实写入 `docs/` 或代码 |
 | 项目级 AI 规则 | `.agents/rules/` | AGENTS 只说明入口 |
-| 给连进来的 AI 的使用说明（MCP） | `internal/mcp/guide/` 和 `internal/mcp/guide.go` 的 `Instructions` | 规则以 `docs/product.md` 为准，两者冲突时改 guide |
+| 给 AI 的使用说明 | `internal/mcp/guide/` 和 `internal/mcp/guide.go` 维护共用的理念、概念、规则和 MCP 指南。`internal/cli/commands.go` 维护命令和选项，`internal/cli/guide.go` 提供 CLI 工作流，`internal/cli/skills/vibe-atlas/SKILL.md` 是入口 | 产品规则以 `docs/product.md` 为准。`docs/cli.md` 面向用户 |
 
 ## 外部参考规则
 

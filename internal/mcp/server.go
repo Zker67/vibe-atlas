@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -21,13 +22,14 @@ import (
 // Service is the MCP server of the running app: its tools, which follow
 // the tier, its guide and the AI apps connected to it.
 type Service struct {
-	b       Backend
-	server  *sdk.Server
-	mu      sync.Mutex
-	tier    Tier
-	scope   Scope
-	clients map[*sdk.ServerSession]Client
-	tools   []tool
+	b        Backend
+	server   *sdk.Server
+	mu       sync.Mutex
+	tier     Tier
+	scope    Scope
+	clients  map[*sdk.ServerSession]Client
+	lastCall Client
+	tools    []tool
 	// down is why the app cannot be reached, in the stand-in the bridge
 	// serves meanwhile (NewStandIn); nil in the app.
 	down error
@@ -179,6 +181,11 @@ func (s *Service) clientOf(ss *sdk.ServerSession) Client {
 	if p := ss.InitializeParams(); p != nil && p.ClientInfo != nil && p.ClientInfo.Name != "" {
 		c.Name = p.ClientInfo.Name
 	}
+	// A CLI command is a single request. Keeping one entry per command
+	// until the next time Settings opens would retain closed sessions.
+	if isCLI(c.Name) {
+		return c
+	}
 	s.clients[ss] = c
 	return c
 }
@@ -197,6 +204,9 @@ const maxHeader = 4096
 // connection: an app connected over HTTP itself.
 func (s *Service) newCall(ss *sdk.ServerSession, h http.Header, tier Tier) *call {
 	cl := s.clientOf(ss)
+	s.mu.Lock()
+	s.lastCall = Client{Name: cl.Name, Since: time.Now().UnixMilli()}
+	s.mu.Unlock()
 	c := &call{s: s, b: s.b, tier: tier, scope: s.Scope(), client: cl.Name, session: cl.session}
 	if h == nil {
 		return c
@@ -215,6 +225,13 @@ func (s *Service) newCall(ss *sdk.ServerSession, h http.Header, tier Tier) *call
 		}
 	}
 	return c
+}
+
+// LastCall includes clients that disconnected immediately after the call.
+func (s *Service) LastCall() Client {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.lastCall
 }
 
 // validBridgeID tells whether id is one newSessionID could have made.
@@ -328,6 +345,14 @@ func addTool[In, Out any](s *Service, t *sdk.Tool, h func(context.Context, *call
 			}
 			out, err := h(ctx, s.newCall(req.Session, header(req.Extra), tier), in)
 			if err != nil {
+				// Keep the existing text for MCP clients and provide a machine
+				// readable copy for the CLI, independent of locale and wording.
+				var detail *codedError
+				if errors.As(err, &detail) {
+					res := &sdk.CallToolResult{Meta: sdk.Meta{ErrorMeta: detail}}
+					res.SetError(err)
+					return res, zero, nil
+				}
 				return nil, zero, err
 			}
 			return nil, out, nil

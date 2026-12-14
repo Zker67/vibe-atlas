@@ -368,6 +368,7 @@ export interface MCPStatus {
   port: number;
   /** Clients are the AI apps connected now. */
   clients: Client[];
+  lastCall: Client;
   /** Problem says why it does not serve, or "". */
   problem: string;
   /**
@@ -740,6 +741,28 @@ export interface Settings {
   mcpScope: Scope;
 }
 
+/**
+ * Setup is the state displayed in Settings. It is independent of data
+ * access, so a user can remove the integration after switching access off.
+ */
+export interface Setup {
+  program: string;
+  available: boolean;
+  onPath: boolean;
+  pathSupported: boolean;
+  pathProblem: string;
+  conflict: string;
+  skills: SkillStatus[];
+}
+
+export interface SkillStatus {
+  target: string;
+  path: string;
+  /** missing, current, update, or protected (foreign, edited or unreadable). */
+  state: string;
+  problem: string;
+}
+
 /** Source identifies a local session store; the picker selects one source. */
 export type Source = "" | "claude" | "codex" | "codeg";
 
@@ -917,6 +940,10 @@ export const Atlas = {
    * the setting says.
    */
   attachFiles: bind<[string[]], Attached>("Atlas.AttachFiles", (paths: string[]) => [paths]),
+  /** CLISetup checks the bundled command and the user's Agent Skills. */
+  cliSetup: bind<[], Setup>("Atlas.CLISetup", () => []),
+  /** CLISkill gives the entry Skill to copy for another agent. */
+  cliSkill: bind<[], string>("Atlas.CLISkill", () => []),
   /**
    * Canvas returns where the items of a project sit on its flow chart; those
    * it leaves out have no place yet, and the chart lays them out itself.
@@ -1263,6 +1290,11 @@ export const Atlas = {
    * registered, the old one stays.
    */
   setBossKey: bind<[string], Settings>("Atlas.SetBossKey", (shortcut: string) => [shortcut]),
+  /**
+   * SetCLIIntegration changes just the chosen user's PATH entry or Skill.
+   * It is a settings action, never a tool exposed to agents.
+   */
+  setCLIIntegration: bind<[string, boolean], Setup>("Atlas.SetCLIIntegration", (target: string, install: boolean) => [target, install]),
   /**
    * SetCanvas saves where items of a project sit on its flow chart. Only the
    * main window shows the chart, which keeps what it saved: no changed event.

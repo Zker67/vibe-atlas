@@ -107,6 +107,11 @@ func (a *app) smokeTest(main, capture *mygo.Window) {
 		finish(errors.New("unexpected results: "+strconv.Quote(jsonString(result))), "main page calls Go")
 		return
 	}
+	if os.Getenv("VIBE_ATLAS_SMOKE_AI") == "1" {
+		report["mcp"], err = a.smokeMCP(main)
+		finish(err, "AI access through MCP and CLI")
+		return
+	}
 
 	// Quick capture saves to the project it starts with.
 	captured, err := mygo.EvalAs[map[string]any](capture.Page(), `

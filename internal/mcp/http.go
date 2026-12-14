@@ -224,7 +224,7 @@ func healthy(i Info) bool {
 	if !i.Enabled || i.Port == 0 {
 		return false
 	}
-	c := &http.Client{Timeout: 2 * time.Second, Transport: bearer{token: i.Token, next: http.DefaultTransport}}
+	c := &http.Client{Timeout: 2 * time.Second, Transport: bearer{token: i.Token, next: http.DefaultTransport}, CheckRedirect: noRedirect}
 	res, err := c.Get("http://127.0.0.1:" + strconv.Itoa(i.Port) + "/health")
 	if err != nil {
 		return false

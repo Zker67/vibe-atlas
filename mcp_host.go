@@ -329,7 +329,8 @@ type MCPStatus struct {
 	// Port is the port served on, or 0 while not serving.
 	Port int `json:"port"`
 	// Clients are the AI apps connected now.
-	Clients []mcp.Client `json:"clients"`
+	Clients  []mcp.Client `json:"clients"`
+	LastCall mcp.Client   `json:"lastCall"`
 	// Problem says why it does not serve, or "".
 	Problem string `json:"problem"`
 	// Program is the path of the app's program, which AI apps start with
@@ -361,6 +362,7 @@ func (a *Atlas) MCPStatus() (MCPStatus, error) {
 		a.app.mcp.mu.Unlock()
 		if svc != nil && s.Port != 0 {
 			s.Clients = svc.Clients()
+			s.LastCall = svc.LastCall()
 		}
 	}
 	return s, nil

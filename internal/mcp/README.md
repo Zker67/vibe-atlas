@@ -1,4 +1,4 @@
-# internal/mcp — AI 接入（MCP）
+# internal/mcp — AI 接入的本机服务
 
 Vibe Atlas 的 MCP 服务：给 Claude Code、Codex 这类 AI 编程软件用的工具、说明和资源，桌面程序在本机提供的 HTTP 端点，以及 AI 软件启动的 stdio 转接（`vibe-atlas mcp`）。用官方 Go SDK `github.com/modelcontextprotocol/go-sdk`。
 
@@ -8,6 +8,7 @@ Vibe Atlas 的 MCP 服务：给 Claude Code、Codex 这类 AI 编程软件用的
 
 | 文件 | 内容 |
 |---|---|
+| `cli.go` | [CLI + Skill](../../docs/cli.md) 使用的单次连接。复用 `Bridge.find`、`AgentHeaders` 和 `bearer`，按显式名称或真实对话生成稳定分组。设置页通过 `LastCall` 查看本次运行的最近调用。命令解析和安装管理在 `internal/cli/` |
 | `backend.go` | 包说明；`Backend` 接口：工具要读写的全部方法，加上 `Editing`（用户是否正在编辑某段文字）、`Atomic`（在一个事务里跑一段，给的 `Backend` 都读写这个事务；提交后才通知窗口）和 `RecordAIChange`（记下 AI 的改动，只能在 `Atomic` 里调用） |
 | `tier.go` | 权限档位 `Tier`：`off` 关闭 / `read` 只读 / `edit` 可改内容 / `full` 完全；每个工具要的最低档位 `toolTiers`；`ToolsOf`；写入范围 `Scope`：`all` 全部项目 / `folder` 只限当前文件夹的项目 |
 | `server.go` | `Service`：组装 `mcp.Server`（名称 `vibe-atlas`、`Instructions`、工具 / 提示词 / 资源列表变化通知），`SetTier` 按档位增删工具和提示词（连着的客户端收到 `list_changed`），`SetScope` 换写入范围，`Clients` 列出连着的 AI 软件；`NewStandIn` 是转接连不上时的替代服务（照「完全」档列出，调用时说明原因）；`newCall` 取出客户端名称、会话 id（转接带了 `HeaderBridge` 就用它，否则每个连接第一次出现时给一个；改动记录按它分组）和转接带来的请求头（`HeaderCwd`、`HeaderAgentSession`，格式不对或太长的不用）；`call.atomic` 把一次写包进 `Backend.Atomic`，`mayWrite` 按写入范围检查；`addTool` 用 `jsonschema.For` 生成输入 schema 并按枚举表补上 `enum`，调用时再查一次档位 |

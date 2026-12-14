@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Bot, ChevronRight, FolderKanban, History, Undo2, X } from "lucide-react";
+import { Bot, ChevronRight, FolderKanban, History, TerminalSquare, Undo2, X } from "lucide-react";
 import { Atlas, events, type AIChangeEntry, type Org, type Project, type UndoResult } from "@/mygo";
 import { run } from "@/lib/api";
 import { formatTime, fullTime, useNow } from "@/lib/time";
@@ -14,7 +14,7 @@ import { askConfirm, closeAiChanges, useDialogs, type AiChangesRequest } from "@
 import { AgentIcon } from "./agent-icon";
 import { Bullets } from "./bullets";
 import { OrgIcon, ProjectIcon } from "./entity-icon";
-import { aiClientName } from "./item-marks";
+import { aiClientName, aiTransport } from "./item-marks";
 import { agentOf } from "./settings-ai";
 import { toast } from "sonner";
 
@@ -60,10 +60,9 @@ async function undo(call: (force: boolean) => Promise<UndoResult>) {
 }
 
 function undoSession(group: Group) {
-  const left = group.entries.filter((e) => !e.undoneAt).length;
   askConfirm({
-    title: `撤回这次会话的 ${left} 处改动？`,
-    description: `${aiClientName(group.client)} 在这次连接里做的改动，会从最后一处开始依次撤回：`,
+    title: "撤回这次会话的全部改动？",
+    description: `将从最后一处开始，撤回 ${aiClientName(group.client)} 这次会话的改动，包括当前筛选范围外的记录。`,
     body: (
       <Bullets
         items={["改过的内容改回去", "新建的改进点移进回收站", "移进回收站的放回原处"]}
@@ -75,7 +74,7 @@ function undoSession(group: Group) {
   });
 }
 
-/** The changes of one connection, in a row. */
+/** One conversation can span many CLI processes and interleave with another. */
 interface Group {
   key: string;
   session: string;
@@ -84,13 +83,14 @@ interface Group {
 }
 
 function groupsOf(list: AIChangeEntry[]): Group[] {
-  const out: Group[] = [];
+  const groups = new Map<string, Group>();
   for (const e of list) {
-    const last = out.at(-1);
-    if (last && last.client === e.client && last.session === e.session) last.entries.push(e);
-    else out.push({ key: `${e.session}-${e.id}`, session: e.session, client: e.client, entries: [e] });
+    const key = e.session ? `${e.client}/${e.session}` : `entry/${e.id}`;
+    const group = groups.get(key);
+    if (group) group.entries.push(e);
+    else groups.set(key, { key, session: e.session, client: e.client, entries: [e] });
   }
-  return out;
+  return [...groups.values()];
 }
 
 /** AI 改动记录: what AI apps changed through MCP, by connection, each undoable. */
@@ -99,7 +99,7 @@ export function AiChangesDialog() {
   return (
     <Dialog open={!!request} onOpenChange={(open) => !open && closeAiChanges()}>
       <DialogContent className="flex h-[min(36rem,85vh)] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
-        <DialogDescription className="sr-only">AI 通过 MCP 做的改动，可以逐条或按会话撤回。</DialogDescription>
+        <DialogDescription className="sr-only">通过 CLI 或 MCP 做的改动，可以逐条或按会话撤回。</DialogDescription>
         {request && <AiChanges request={request} />}
       </DialogContent>
     </Dialog>
@@ -200,8 +200,8 @@ function GroupHeader({ group, now }: { group: Group; now: number }) {
   const left = group.entries.some((e) => !e.undoneAt);
   return (
     <div className="flex h-9 items-center gap-1.5 px-3 pt-3 pb-1 text-xs text-muted-foreground">
-      <AgentIcon agent={agentOf(group.client)} />
-      <span className="font-medium text-foreground/80">{aiClientName(group.client)}</span>
+      {group.client === "vibe-atlas-cli/terminal" ? <TerminalSquare className="size-3.5" /> : <AgentIcon agent={agentOf(group.client)} />}
+      <span className="font-medium text-foreground/80">{aiClientName(group.client)} · {aiTransport(group.client)}</span>
       <span className="meta-mono">
         {formatTime(first.at, now)}
         {last.at - first.at > 60_000 && ` – ${formatTime(last.at, now).replace(/^(今天|昨天) /, "")}`}
@@ -283,7 +283,7 @@ function Empty({ filtered }: { filtered: boolean }) {
         <Bot className="size-6" />
       </span>
       <h2 className="text-base font-semibold">{filtered ? "这里没有 AI 改动" : "还没有 AI 改动"}</h2>
-      <p className="max-w-72 text-sm text-muted-foreground">AI 通过 MCP 做的每次改动都会记在这里，可以逐条或按会话撤回。</p>
+      <p className="max-w-72 text-sm text-muted-foreground">通过 CLI 或 MCP 做的每次改动都会记在这里，可以逐条或按会话撤回。</p>
     </div>
   );
 }

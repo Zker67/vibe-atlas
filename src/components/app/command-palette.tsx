@@ -115,7 +115,7 @@ function useCommands(): Command[] {
     out.push(
       { id: "projects", label: "全部项目", keywords: "看板 阶段", icon: LayoutGrid, run: () => setView("projects") },
       { id: "trash", label: "回收站", keywords: "删除 恢复", icon: Trash2, run: () => setView("trash") },
-      { id: "ai-changes", label: "AI 改动记录", keywords: "MCP 撤回 Claude Codex", icon: History, run: () => openAiChanges() },
+      { id: "ai-changes", label: "AI 改动记录", keywords: "MCP CLI Skill 撤回 Claude Codex", icon: History, run: () => openAiChanges() },
       { id: "new-project", label: "新建项目", icon: FolderPlus, run: () => askProject() },
     );
     if (project) {
@@ -137,7 +137,13 @@ function useCommands(): Command[] {
       { id: "new-org", label: "新建组织", icon: Building2, run: () => askOrg() },
       { id: "settings", label: "设置", icon: Settings, shortcut: "Ctrl+,", run: () => openSettings() },
       ...SETTINGS_TABS.map(
-        (t): Command => ({ id: `settings-${t.tab}`, label: `设置：${t.label}`, icon: t.icon, run: () => showSettingsTab(t.tab) }),
+        (t): Command => ({
+          id: `settings-${t.tab}`,
+          label: `设置：${t.label}`,
+          keywords: t.tab === "ai" ? "CLI Skill MCP Codex Claude" : undefined,
+          icon: t.icon,
+          run: () => showSettingsTab(t.tab),
+        }),
       ),
       { id: "help", label: "使用说明", keywords: "帮助 快捷键", icon: BookOpen, shortcut: "F1", run: () => openHelp() },
       ...THEMES.map(

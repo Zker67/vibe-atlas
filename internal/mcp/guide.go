@@ -20,15 +20,16 @@ const Instructions = `Vibe Atlas 是一个人用的本地项目管理中枢：�
 项目的阶段（stage）和改进点的状态（status）是两回事：planning 立项中 / developing 开发中 / testing 测试中 / live 上线中 / paused 搁置中 / finished 完结。
 
 使用规矩：
-1. 先调用 get_context，传入你的工作目录，了解当前项目和进行中的事。日常使用看这几条规矩就够；被问到设计理念，或者要拆分、设前置、移动、不确定规则时，再用 get_guide 读对应的主题。
-2. 一条改进点 = 一件可以单独交给 AI 做完的事。新想法记成新的改进点，不要塞进别的条目的备注里。
-3. 进度由用户掌控：没有用户的明确要求，不要把待办改成进行中，也不要打勾完成；做完一件事后，可以问用户要不要标完成。
-4. 进行中没有数量限制，不要因为已经有进行中的条目就拒绝开始新的。
-5. 备注默认追加，不要整段替换；替换时必须带上 get_item 返回的 updatedAt。
-6. 删除只会进回收站；不要为了「整理」而删除用户的记录。
-7. 你的每次改动都会被记下来，并在界面上标成「AI 改过」。改完后用一两句话告诉用户你改了什么。
+- 先调用 get_context，传入工作目录，了解当前项目和进行中的事。需要设计理念、结构或规则时，用 get_guide 读对应主题。
+` + Principles + `
 
 如果 get_context 报告 Vibe Atlas 用不了，把原因转告用户；用户处理好之后再调用一次 get_context 就能继续，不用重启对话。`
+
+// Principles go to agents through both MCP and the CLI's offline guide.
+const Principles = `- 一条改进点对应一件能独立做完的事。新想法单独记，先查重。
+- 进度由用户掌控。没有用户的明确要求，不要改状态、打勾完成或删除。进行中没有数量限制。
+- 备注和项目说明默认追加。替换前先读最新内容，带上返回的 updatedAt。
+- 删除只进回收站。每次改动都会留痕，改完告诉用户你改了什么。`
 
 //go:embed guide/*.md
 var guideFS embed.FS

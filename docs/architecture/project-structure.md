@@ -73,6 +73,7 @@
 | `icons_files.go` | 图标相关文件的目录内安全读取、大小和目录项数量限制 |
 | `updates.go` | 检查更新：后台检查、下载签名的更新包并替换、`updateChanged` 事件；测试用的本地更新源（`VIBE_ATLAS_UPDATE_DIR`） |
 | `smoke_updates.go` | 冒烟测试里检查更新：右下角提示、签名不对的包被拒绝、程序文件夹不变；`VIBE_ATLAS_SMOKE_UPDATE=install` 时做一次真实安装 |
+| `cli_setup.go` | 设置页的命令路径、Skill 检查、安装和移除，只接受内置目标 |
 | `mcp_host.go` | AI 接入：启动和停止 MCP 服务（按设置的档位），`mcpBackend`（给 MCP 工具用的 `Atlas`），「正在编辑」的记录（`SetEditing`），设置页的 `MCPStatus`、`SetMCPTier`、`SetMCPScope`、`MCPSetup`、`RegenerateMCPToken`，改动记录的 `AIChanges`、`UndoAIChange`、`UndoAISession`，`vibe-atlas mcp` 转接的入口 `runBridge` |
 | `smoke_mcp.go` | 冒烟测试里检查 AI 接入：打开权限、用打包出的程序做 stdio 转接、读上下文、记一条并在队列里看到 AI 标记、改状态、正在编辑时被拒、`wrap_up` 提示词、改动记录和撤回、关闭后端口不再监听 |
 | `claude_session.go`、`console_*.go` | 打开 `claude-session:` 链接：运行 `claude --desktop --resume <ID>`，Windows 上不弹控制台 |
@@ -92,6 +93,8 @@
 | `smoke_flow.go` | 冒烟测试里驱动前置和流程图：详情里添加前置、队列的等待标记、流程图加载、子改进点在上级卡片里、工具栏、拉线、删线、撤回、拉线到子改进点、拖动、右键菜单、双击新建、总览「可以开始」 |
 | `internal/store/` | 数据层：SQLite 读写、迁移、规则校验、链接格式、总览汇总，以及集成测试。见 [README](../../internal/store/README.md) |
 | `internal/mcp/` | MCP 服务：工具、提示词、三层说明（`guide/`）、权限档位、本机 HTTP 端点和 `mcp.json`、stdio 转接。见 [README](../../internal/mcp/README.md) |
+| `cmd/vibe-atlas/` | 控制台启动器，把参数和标准流交给同一安装目录的桌面程序 |
+| `internal/cli/` | CLI 参数、帮助、输出、Skill 入口及其安装管理。通过 `internal/mcp/cli.go` 连接桌面程序 |
 | `internal/sessions/` | 只读本机的 Claude Code、Codex、codeg 会话，会话链接的格式。见 [README](../../internal/sessions/README.md) |
 | `resources/` | 程序图标和托盘图标 |
 
@@ -131,6 +134,7 @@
 | `go.mod`、`go.sum` | Go 依赖 | 是 |
 | `vite.config.ts`、`tsconfig.json`、`components.json`、`.oxlintrc.json` | 前端构建、类型、shadcn、lint 配置 | 是 |
 | `.agents/skills/mygo-maintenance/` | MyGo 模板自带的维护 Skill | 是 |
+| `resources/<平台>-<架构>/bin/vibe-atlas[.exe]` | `bun run build:cli` 编译，随 MyGo 的平台资源发布 | 否 |
 | `dist/` | 前端构建产物 | 否 |
 | `build/` | 程序和安装包 | 否 |
 | `.mygo/`、`mygo_windows_*.syso` | MyGo 构建缓存 | 否 |

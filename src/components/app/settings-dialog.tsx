@@ -82,7 +82,7 @@ export function SettingsDialog() {
           <NavColumn>
             <DialogHeader className="px-2.5 pt-1">
               <DialogTitle>设置</DialogTitle>
-              <DialogDescription className="sr-only">开机自动启动、全局快捷键（快速记录、老板键）、外观（主题、背景、毛玻璃、透明度）、子改进点的链接、会话来源、AI 接入（MCP）的权限和接入方式、存储空间和清理、粘贴的文件另存还是原地引用、数据位置和回收站保留天数、版本和自动检查更新</DialogDescription>
+              <DialogDescription className="sr-only">开机自动启动、全局快捷键（快速记录、老板键）、外观（主题、背景、毛玻璃、透明度）、子改进点的链接、会话来源、AI 接入（CLI + Skill 和 MCP）的权限和接入方式、存储空间和清理、粘贴的文件另存还是原地引用、数据位置和回收站保留天数、版本和自动检查更新</DialogDescription>
             </DialogHeader>
             <Tabs.List aria-label="设置分类" className="relative flex flex-col gap-0.5">
               <NavIndicator index={at} />

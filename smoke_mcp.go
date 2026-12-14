@@ -19,7 +19,7 @@ import (
 
 // mcpChecks are the checks of smokeMCP, each true when it passed.
 var mcpChecks = []string{"served", "bridged", "guided", "context", "created", "shown", "marked", "started", "editingRefused",
-	"prompted", "logged", "undone", "atomic", "deduped", "reconnected", "off"}
+	"prompted", "logged", "undone", "atomic", "deduped", "reconnected", "cli", "off"}
 
 // smokeMCP turns AI access on from the page, then connects as an AI app
 // would: the built program started with the argument mcp, on stdio. It
@@ -215,6 +215,10 @@ func (a *app) smokeMCP(main *mygo.Window) (map[string]any, error) {
 	if againErr != nil {
 		out["reconnectError"] = againErr.Error()
 	}
+	if err := a.smokeCLI(ctx, main); err != nil {
+		return out, err
+	}
+	out["cli"] = true
 	// Where it serves now, to find it closed once turned off.
 	if info, err = mcp.ReadInfo(a.dataDir); err != nil {
 		return out, err

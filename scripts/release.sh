@@ -29,9 +29,10 @@ manifest="$src/update-windows-amd64.json"
 [ -f "$archive" ] && [ -f "$manifest" ] || fail "没有生成更新包，检查私钥"
 
 rm -rf "$out"
-mkdir -p "$out/Vibe Atlas"
+mkdir -p "$out/Vibe Atlas/bin"
 cp "$src/vibe-atlas-setup-$version-amd64.exe" "$setup"
 cp "$src/Vibe Atlas.exe" "$src/icon.png" "$src/tray.png" "$out/Vibe Atlas/"
+cp "$src/bin/vibe-atlas.exe" "$out/Vibe Atlas/bin/"
 # Windows 自带的 tar 能打 zip（Git Bash 里的 tar 不能）。
 (cd "$out" && "$SYSTEMROOT/System32/tar.exe" -a -c -f "$(basename "$portable")" "Vibe Atlas")
 rm -rf "$out/Vibe Atlas"

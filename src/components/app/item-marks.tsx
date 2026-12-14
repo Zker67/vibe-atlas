@@ -62,11 +62,16 @@ export function StatusButton({ item, onToggle }: { item: Item; onToggle(): void 
 /** The name an AI app gave itself, as people write it. */
 export function aiClientName(client: string): string {
   const c = client.toLowerCase();
+  if (c === "vibe-atlas-cli/terminal") return "终端";
   if (c.includes("claude")) return "Claude Code";
   if (c.includes("codex")) return "Codex";
   if (c.includes("gemini")) return "Gemini";
   if (c.includes("codeg")) return "codeg";
   return client || "AI";
+}
+
+export function aiTransport(client: string): "CLI" | "MCP" {
+  return client.startsWith("vibe-atlas-cli/") ? "CLI" : "MCP";
 }
 
 /** What an AI app did with each MCP tool. */
@@ -82,7 +87,7 @@ const AI_ACTIONS: Record<string, string> = {
 
 /** What an AI change says: Claude Code 通过 MCP 修改 · 今天 14:05. */
 export function aiChangeText(change: AIChange, now = Date.now()): string {
-  return `${aiClientName(change.client)} 通过 MCP ${AI_ACTIONS[change.action] ?? "修改"} · ${formatTime(change.at, now)}`;
+  return `${aiClientName(change.client)} 通过 ${aiTransport(change.client)} ${AI_ACTIONS[change.action] ?? "修改"} · ${formatTime(change.at, now)}`;
 }
 
 /**

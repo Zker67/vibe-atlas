@@ -103,6 +103,15 @@ func promptProject(c *call, w *world, ref string) (store.Project, error) {
 	return store.Project{}, fmt.Errorf("不知道是哪个项目：请带上 project 参数（项目名称或 id）")
 }
 
+// instruction selects examples for the calling interface before adding
+// any user data, so a title containing a tool name stays unchanged.
+func (c *call) instruction(tool, command string) string {
+	if isCLI(c.client) {
+		return "vibe-atlas " + command
+	}
+	return tool
+}
+
 func startNext(c *call, ref string) (string, error) {
 	b := c.b
 	w, err := load(b)
@@ -153,18 +162,19 @@ func startNext(c *call, ref string) (string, error) {
 	t.WriteString("\n没被挡住的待办（★ 是前置刚做完、可以开始的，排在前面；其余按队列顺序）：\n")
 	writeList(&t, ready, "（没有）")
 	if more > 0 {
-		fmt.Fprintf(&t, "……另外还有 %d 条，可以用 get_project 的 unblocked 或 list_items 查看。\n", more)
+		fmt.Fprintf(&t, "……另外还有 %d 条，可以用 %s 的 unblocked 或 %s 查看。\n",
+			more, c.instruction("get_project", "project show"), c.instruction("list_items", "items"))
 	}
 	t.WriteString("\n请这样做：\n")
 	t.WriteString("1. 从没被挡住的待办里挑出两三条最值得先做的，每条用一句话说理由，等我选定；不要替我决定。\n")
 	if c.tier.Allows(TierFull) {
-		t.WriteString("2. 我选定后，用 set_item_status 把它标为进行中（doing）。\n")
+		fmt.Fprintf(&t, "2. 我选定并要求开始后，用 %s 把它标为进行中（doing）。\n", c.instruction("set_item_status", "item status ID doing"))
 	} else {
 		t.WriteString("2. 我选定后，提醒我在 Vibe Atlas 里把它标为进行中（现在的权限不能改状态）。\n")
 	}
-	t.WriteString("3. 用 get_item 读它的备注，整理成可以直接开工的提示词给我看，确认后开始做。\n")
-	if c.tier.Allows(TierEdit) {
-		t.WriteString("4. 开始做时，用 update_item 的 linkSession 把这次对话链接到这条，方便我以后回到这里。\n")
+	fmt.Fprintf(&t, "3. 用 %s 读它的备注，整理成可以直接开工的提示词给我看，确认后开始做。\n", c.instruction("get_item", "item show ID"))
+	if c.tier.Allows(TierEdit) && (!isCLI(c.client) || c.agentSession != "") {
+		fmt.Fprintf(&t, "4. 开始做时，用 %s 把这次对话链接到这条，方便我以后回到这里。\n", c.instruction("update_item 的 linkSession", "item update ID --link-session"))
 	}
 	return t.String(), nil
 }
@@ -234,9 +244,7 @@ func wrapUp(c *call) (string, error) {
 			others = append(others, line(w.line(it, true)))
 		}
 	}
-	which := "上面进行中的"
 	if len(ours) > 0 {
-		which = "「这次对话在做的」里"
 		t.WriteString("\n这次对话在做的（进行中）：\n")
 		writeList(&t, ours, "（没有）")
 		t.WriteString("\n其他进行中的（别的对话或用户自己在做，不要动）：\n")
@@ -247,14 +255,16 @@ func wrapUp(c *call) (string, error) {
 	}
 	t.WriteString("\n请这样做：\n")
 	t.WriteString("1. 用几句话汇总这次对话做成了什么、还差什么。\n")
-	if c.tier.Allows(TierFull) {
-		t.WriteString("2. 问我" + which + "哪些可以标为完成，我确认后用 set_item_status 标为 done；没确认的不要改。\n")
+	if len(ours) == 0 {
+		t.WriteString("2. 没有归属这次对话的进行中条目，不改其他条目的状态。\n")
+	} else if c.tier.Allows(TierFull) {
+		fmt.Fprintf(&t, "2. 问我「这次对话在做的」里哪些可以标为完成，我确认后用 %s 标为 done。没确认的不要改。\n", c.instruction("set_item_status", "item status ID done"))
 	} else {
-		t.WriteString("2. 列出你认为" + which + "可以标为完成的，提醒我在 Vibe Atlas 里自己标（现在的权限不能改状态）。\n")
+		t.WriteString("2. 列出你认为「这次对话在做的」里可以标为完成的，提醒我在 Vibe Atlas 里自己标（现在的权限不能改状态）。\n")
 	}
 	if c.tier.Allows(TierEdit) {
-		t.WriteString("3. 把还没解决的问题、做的过程中发现的新问题列给我，我同意后用 create_items 记成改进点（放进对应的项目和模块）。\n")
-		t.WriteString("4. 有值得留下的结论（原因、做法、注意事项），用 update_item 追加到相关改进点的备注。\n")
+		fmt.Fprintf(&t, "3. 把还没解决的问题、做的过程中发现的新问题列给我，我同意后用 %s 记成改进点（放进对应的项目和模块）。\n", c.instruction("create_items", "item add 标题"))
+		fmt.Fprintf(&t, "4. 有值得留下的结论（原因、做法、注意事项），用 %s 追加到相关改进点的备注。\n", c.instruction("update_item", "item note ID --append 正文"))
 	} else {
 		t.WriteString("3. 把还没解决的问题和新发现的问题列给我，我自己记进 Vibe Atlas（现在的权限不能记）。\n")
 	}
