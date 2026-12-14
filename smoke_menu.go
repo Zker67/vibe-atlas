@@ -120,10 +120,10 @@ func (a *app) smokeMenu(main *mygo.Window) (map[string]any, error) {
 		await sleep(150);
 		press(menuItem("粘贴"));
 		release(menuItem("粘贴"));
-		out.textPastes = await until(() => note()?.textContent.includes(` + strconv.Quote(pasted) + `));
+		out.textPastes = await until(() => note()?.textContent.includes(`+strconv.Quote(pasted)+`));
 
 		// The picture's menu, on its card in a note.
-		const name = await mygo.call("Atlas.SaveImage", ` + strconv.Quote(base64.StdEncoding.EncodeToString(pic.Bytes())) + `);
+		const name = await mygo.call("Atlas.SaveImage", `+strconv.Quote(base64.StdEncoding.EncodeToString(pic.Bytes()))+`);
 		const picTitle = "右键菜单图片";
 		await mygo.call("Atlas.CreateItem", { projectId: project.id, moduleId: 0, type: "improve", title: picTitle, note: "![](image:" + name + ")" });
 		if (!(await until(() => row(picTitle)))) return { error: "the picture's row did not show", ...out };
