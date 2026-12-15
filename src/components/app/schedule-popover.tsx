@@ -163,6 +163,12 @@ function MiniCalendar({ value, now, onPick }: { value: number; now: number; onPi
   );
 }
 
+/** The grey track the repeat options' controls sit in, and the buttons in it, pressed or not. */
+const TRACK_CLASS = "rounded-md bg-muted p-0.5";
+const TRACK_BUTTON_CLASS =
+  "h-6 truncate rounded-[5px] px-1 text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none";
+const TRACK_ON_CLASS = "bg-background font-medium text-foreground shadow-xs dark:bg-foreground/15";
+
 /** A row of buttons, one of them pressed, as the segmented controls of the repeat options. */
 function Segments<T extends string | number>({
   label,
@@ -172,7 +178,7 @@ function Segments<T extends string | number>({
   disabled = false,
 }: {
   label: string;
-  options: { value: T; label: string }[];
+  options: { value: T; label: string; title?: string }[];
   value: T;
   onChange(value: T): void;
   disabled?: boolean;
@@ -181,7 +187,7 @@ function Segments<T extends string | number>({
     <div
       role="group"
       aria-label={label}
-      className={cn("grid min-w-0 flex-1 gap-0.5 rounded-md bg-muted p-0.5", disabled && "pointer-events-none opacity-40")}
+      className={cn("grid min-w-0 flex-1 gap-0.5", TRACK_CLASS, disabled && "pointer-events-none opacity-40")}
       style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
     >
       {options.map((o) => (
@@ -190,11 +196,9 @@ function Segments<T extends string | number>({
           type="button"
           aria-pressed={value === o.value}
           disabled={disabled}
+          title={o.title}
           onClick={() => onChange(o.value)}
-          className={cn(
-            "h-6 truncate rounded-[5px] px-1 text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
-            value === o.value && "bg-background font-medium text-foreground shadow-xs",
-          )}
+          className={cn(TRACK_BUTTON_CLASS, value === o.value && TRACK_ON_CLASS)}
         >
           {o.label}
         </button>
@@ -211,13 +215,13 @@ function Stepper({ label, value, min, max, onChange }: { label: string; value: n
     onChange(Math.min(max, Math.max(min, value + by)));
   };
   return (
-    <div className="flex h-7 shrink-0 items-center overflow-hidden rounded-md border border-input">
+    <div className={cn("flex h-7 shrink-0 items-center gap-0.5", TRACK_CLASS)}>
       <button
         type="button"
         aria-label="减一"
         disabled={value <= min}
         onClick={() => step(-1)}
-        className="grid h-full w-6 place-items-center text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
+        className="grid size-6 place-items-center rounded-[5px] text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
       >
         <Minus className="size-3" />
       </button>
@@ -239,14 +243,14 @@ function Stepper({ label, value, min, max, onChange }: { label: string; value: n
         }}
         onFocus={(e) => e.currentTarget.select()}
         onBlur={() => setDraft(null)}
-        className="meta-mono h-full w-9 border-x border-input bg-transparent text-center text-xs focus-visible:outline-none"
+        className={cn("meta-mono h-6 w-9 rounded-[5px] text-center text-xs focus-visible:outline-none", TRACK_ON_CLASS)}
       />
       <button
         type="button"
         aria-label="加一"
         disabled={value >= max}
         onClick={() => step(1)}
-        className="grid h-full w-6 place-items-center text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
+        className="grid size-6 place-items-center rounded-[5px] text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
       >
         <Plus className="size-3" />
       </button>
@@ -270,12 +274,21 @@ function ClockField({ label, value, onChange, disabled }: { label: string; value
       onBlur={() => {
         if (minutes !== null) onChange(clockText(minutes));
       }}
-      className="meta-mono h-7 w-14 rounded-md border border-input bg-transparent px-1 text-center text-xs focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-40 aria-invalid:border-destructive"
+      className="meta-mono h-7 w-16 rounded-md bg-muted px-1 text-center text-xs transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-40 aria-invalid:ring-1 aria-invalid:ring-destructive"
     />
   );
 }
 
-const CHECK_CLASS = "size-3.5 accent-[var(--scheduled)] disabled:opacity-40";
+/** The label column of the repeat options. */
+const LABEL_CLASS = "text-xs font-medium text-muted-foreground";
+const WINDOW_OPTIONS: { value: "all" | "window"; label: string }[] = [
+  { value: "all", label: "全天" },
+  { value: "window", label: "指定时段" },
+];
+const WORKDAY_OPTIONS: { value: "all" | "workdays"; label: string; title?: string }[] = [
+  { value: "all", label: "不限" },
+  { value: "workdays", label: "只在工作日", title: "周一到周五" },
+];
 const UNIT_OPTIONS = REPEAT_UNITS.map((u) => ({ value: u.unit, label: u.label }));
 type MonthMode = "date" | "last" | "nth";
 type EndMode = "never" | "until" | "count";
@@ -296,7 +309,7 @@ const NTH_OPTIONS = [
   { value: -1, label: "最后一个" },
 ];
 const SELECT_CLASS =
-  "h-7 rounded-md border border-input bg-background px-1.5 text-xs focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none";
+  "h-7 min-w-0 flex-1 rounded-md bg-muted px-1.5 text-xs transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none dark:[color-scheme:dark]";
 
 /** YYYY-MM-DD of a local day. */
 function isoDay(day: number): string {
@@ -377,99 +390,95 @@ function RepeatOptions({
   const off = draft.afterDone;
   const { unit } = draft;
   return (
-    <div className="flex h-full flex-col px-1 pt-0.5">
-      <div className="mb-2 flex items-center gap-1.5 text-xs font-medium">
-        <Repeat className="size-3.5 text-scheduled" />
-        循环
-      </div>
-      <div className="flex items-center gap-1.5">
-        <span className="w-7 shrink-0 text-xs font-medium text-muted-foreground">每</span>
-        <Stepper label="间隔" value={draft.interval} min={1} max={MAX_INTERVAL[unit]} onChange={(interval) => onDraft({ interval })} />
-        <Segments
-          label="单位"
-          options={UNIT_OPTIONS}
-          value={unit}
-          onChange={(u) => onDraft({ unit: u, interval: Math.min(draft.interval, MAX_INTERVAL[u]) })}
-        />
-      </div>
-      <div className="mt-2.5 flex min-h-[3.75rem] flex-col gap-1.5">
+    <div className="flex h-full flex-col gap-2 px-1">
+      {/* Labels in one column, controls in the other, one gap between every row; what a choice adds sits under it. */}
+      <div className="grid grid-cols-[1.75rem_minmax(0,1fr)] items-center gap-x-2 gap-y-2">
+        <span className={LABEL_CLASS}>每</span>
+        <div className="flex min-w-0 items-center gap-1.5">
+          <Stepper label="间隔" value={draft.interval} min={1} max={MAX_INTERVAL[unit]} onChange={(interval) => onDraft({ interval })} />
+          <Segments
+            label="单位"
+            options={UNIT_OPTIONS}
+            value={unit}
+            onChange={(u) => onDraft({ unit: u, interval: Math.min(draft.interval, MAX_INTERVAL[u]) })}
+          />
+        </div>
         {unit === "hour" && (
           <>
-            <label className={cn("flex w-fit items-center gap-1.5 text-xs", off && "opacity-40")}>
-              <input
-                type="checkbox"
-                className={CHECK_CLASS}
-                checked={draft.windowOn}
-                disabled={off}
-                onChange={(e) => onDraft({ windowOn: e.target.checked })}
-              />
-              只在这段时间
-            </label>
-            <div className="flex items-center gap-1.5">
-              <ClockField label="从几点" value={draft.from} disabled={off || !draft.windowOn} onChange={(from) => onDraft({ from })} />
-              <span className="text-[11px] text-muted-foreground">到</span>
-              <ClockField label="到几点" value={draft.to} disabled={off || !draft.windowOn} onChange={(to) => onDraft({ to })} />
-              <span className="text-[11px] text-muted-foreground">段外的跳过</span>
-            </div>
+            <span className={LABEL_CLASS}>时段</span>
+            <Segments
+              label="时段"
+              disabled={off}
+              options={WINDOW_OPTIONS}
+              value={draft.windowOn ? "window" : "all"}
+              onChange={(v) => onDraft({ windowOn: v === "window" })}
+            />
+            {draft.windowOn && (
+              <div className={cn("col-start-2 flex items-center gap-1.5", off && "pointer-events-none opacity-40")}>
+                <ClockField label="从几点" value={draft.from} disabled={off} onChange={(from) => onDraft({ from })} />
+                <span className="text-xs text-muted-foreground">到</span>
+                <ClockField label="到几点" value={draft.to} disabled={off} onChange={(to) => onDraft({ to })} />
+                <span className="ml-auto text-[11px] text-muted-foreground">段外的跳过</span>
+              </div>
+            )}
           </>
         )}
         {unit === "day" && (
-          <label className={cn("flex w-fit items-center gap-1.5 text-xs", off && "opacity-40")}>
-            <input
-              type="checkbox"
-              className={CHECK_CLASS}
-              checked={draft.workdays}
+          <>
+            <span className={LABEL_CLASS}>哪天</span>
+            <Segments
+              label="哪天"
               disabled={off}
-              onChange={(e) => onDraft({ workdays: e.target.checked })}
+              options={WORKDAY_OPTIONS}
+              value={draft.workdays ? "workdays" : "all"}
+              onChange={(v) => onDraft({ workdays: v === "workdays" })}
             />
-            只在工作日（周一到周五）
-          </label>
+          </>
         )}
         {unit === "week" && (
-          <div role="group" aria-label="星期几" className={cn("grid grid-cols-7 gap-1", off && "pointer-events-none opacity-40")}>
-            {WEEKDAY_NAMES.map((name, i) => {
-              const d = i + 1;
-              const on = draft.weekdays.includes(d);
-              return (
-                <button
-                  key={d}
-                  type="button"
-                  aria-pressed={on}
-                  aria-label={`周${name}`}
-                  disabled={off}
-                  onClick={() => {
-                    const days = on ? draft.weekdays.filter((x) => x !== d) : [...draft.weekdays, d];
-                    days.sort((a, b) => a - b);
-                    onDraft({ weekdays: days });
-                  }}
-                  className={cn(
-                    "grid h-7 place-items-center rounded-md border border-input text-xs transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
-                    on && "border-primary bg-primary font-medium text-primary-foreground hover:bg-primary hover:text-primary-foreground",
-                  )}
-                >
-                  {name}
-                </button>
-              );
-            })}
-          </div>
+          <>
+            <span className={LABEL_CLASS}>周几</span>
+            <div role="group" aria-label="星期几" className={cn("grid grid-cols-7 gap-0.5", TRACK_CLASS, off && "pointer-events-none opacity-40")}>
+              {WEEKDAY_NAMES.map((name, i) => {
+                const d = i + 1;
+                const on = draft.weekdays.includes(d);
+                return (
+                  <button
+                    key={d}
+                    type="button"
+                    aria-pressed={on}
+                    aria-label={`周${name}`}
+                    disabled={off}
+                    onClick={() => {
+                      const days = on ? draft.weekdays.filter((x) => x !== d) : [...draft.weekdays, d];
+                      days.sort((a, b) => a - b);
+                      onDraft({ weekdays: days });
+                    }}
+                    className={cn(TRACK_BUTTON_CLASS, on && TRACK_ON_CLASS)}
+                  >
+                    {name}
+                  </button>
+                );
+              })}
+            </div>
+          </>
         )}
         {unit === "month" && (
           <>
-            <div className="flex">
-              <Segments
-                label="每月哪天"
-                disabled={off}
-                options={[
-                  { value: "date" as MonthMode, label: `${monthDay} 号` },
-                  { value: "last" as MonthMode, label: "最后一天" },
-                  { value: "nth" as MonthMode, label: "第几个周几" },
-                ]}
-                value={draft.monthMode}
-                onChange={(monthMode) => onDraft({ monthMode })}
-              />
-            </div>
-            {draft.monthMode === "nth" ? (
-              <div className={cn("flex items-center gap-1.5", off && "pointer-events-none opacity-40")}>
+            <span className={LABEL_CLASS}>哪天</span>
+            <Segments
+              label="每月哪天"
+              disabled={off}
+              options={[
+                { value: "date" as MonthMode, label: `${monthDay} 号`, title: "改下面的开始日期换一天" },
+                { value: "last" as MonthMode, label: "最后一天" },
+                { value: "nth" as MonthMode, label: "第几个周几" },
+              ]}
+              value={draft.monthMode}
+              onChange={(monthMode) => onDraft({ monthMode })}
+            />
+            {draft.monthMode === "nth" && (
+              <div className={cn("col-start-2 flex items-center gap-1.5", off && "pointer-events-none opacity-40")}>
                 <select
                   aria-label="第几个"
                   className={SELECT_CLASS}
@@ -497,41 +506,36 @@ function RepeatOptions({
                   ))}
                 </select>
               </div>
-            ) : (
-              <p className={cn("text-[11px] text-muted-foreground", off && "opacity-40")}>
-                {draft.monthMode === "last"
-                  ? "每个月的最后一天。"
-                  : `改下面的日期换一天。${monthDay > 28 ? "没有这一天的月份用月末。" : ""}`}
-              </p>
+            )}
+            {draft.monthMode === "date" && monthDay > 28 && (
+              <p className={cn("col-start-2 text-[11px] text-muted-foreground", off && "opacity-40")}>没有 {monthDay} 号的月份用月末</p>
             )}
           </>
         )}
-      </div>
-      <div className="mt-2.5 flex items-center gap-1.5">
-        <span className="w-7 shrink-0 text-xs font-medium text-muted-foreground">结束</span>
+        <span className={LABEL_CLASS}>结束</span>
         <Segments label="结束" options={END_OPTIONS} value={draft.end} onChange={(end) => onDraft({ end })} />
-      </div>
-      <div className="mt-1.5 flex min-h-7 items-center gap-1.5 pl-[2.125rem]">
-        {draft.end === "until" && (
-          <button
-            type="button"
-            onClick={onUntilCalendar}
-            className="inline-flex h-7 items-center gap-1.5 rounded-md border border-input px-2 text-xs tabular-nums hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
-          >
-            <CalendarDays className="size-3.5 text-muted-foreground" />
-            {dayText(draft.until, now)}
-            <span className="text-muted-foreground">为止</span>
-          </button>
+        {draft.end !== "never" && (
+          <div className="col-start-2 flex items-center gap-1.5">
+            {draft.end === "until" && (
+              <button
+                type="button"
+                onClick={onUntilCalendar}
+                className="inline-flex h-7 items-center gap-1.5 rounded-md bg-muted px-2 text-xs tabular-nums transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+              >
+                <CalendarDays className="size-3.5 text-muted-foreground" />
+                {dayText(draft.until, now)}
+                <span className="text-muted-foreground">为止</span>
+              </button>
+            )}
+            {draft.end === "count" && (
+              <>
+                <Stepper label="次数" value={draft.count} min={1} max={MAX_COUNT} onChange={(count) => onDraft({ count })} />
+                <span className="text-[11px] text-muted-foreground">次后结束</span>
+              </>
+            )}
+          </div>
         )}
-        {draft.end === "count" && (
-          <>
-            <Stepper label="次数" value={draft.count} min={1} max={MAX_COUNT} onChange={(count) => onDraft({ count })} />
-            <span className="text-[11px] text-muted-foreground">次后结束</span>
-          </>
-        )}
-      </div>
-      <div className="mt-1.5 flex items-center gap-1.5">
-        <span className="w-7 shrink-0 text-xs font-medium text-muted-foreground">算法</span>
+        <span className={LABEL_CLASS}>算法</span>
         <Segments
           label="从哪里算"
           options={AFTER_OPTIONS}
@@ -539,7 +543,7 @@ function RepeatOptions({
           onChange={(v) => onDraft({ afterDone: v === "done" })}
         />
       </div>
-      <div className="mt-auto rounded-md bg-muted/60 px-2 py-1.5 text-xs">
+      <div className="rounded-md bg-muted/60 px-2 py-1.5 text-xs">
         <div className={cn("font-medium", preview.error && "text-destructive")}>{preview.label}</div>
         {preview.next && <div className="text-[11px] text-muted-foreground">{preview.next}</div>}
       </div>
@@ -663,8 +667,8 @@ function SchedulePickerBody({
 
   return (
     <div className="flex flex-col gap-2">
-      {/* One height for each, so switching units or opening the calendar never resizes the popover. */}
-      <div className={loop ? "h-[19.5rem]" : "h-52"}>
+      {/* The presets and their calendar share one height, so it never resizes; the repeat options take as much as they need. */}
+      <div className={loop ? undefined : "h-52"}>
         {calendar === "start" ? (
           <MiniCalendar
             value={day}

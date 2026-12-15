@@ -72,6 +72,8 @@
     --card: oklch(1 0 0 / 82%);
     --card-foreground: oklch(0.18 0 0);
     --popover: oklch(0.99 0.002 95 / 94%);
+    /* The same without a picture behind, where nothing frosts what shows through. */
+    --popover-solid: oklch(0.99 0.002 95);
     --popover-foreground: oklch(0.18 0 0);
     --primary: oklch(0.18 0 0);
     --primary-foreground: oklch(0.98 0 0);
@@ -132,6 +134,7 @@
     --card: oklch(0.16 0.002 270 / 82%);
     --card-foreground: oklch(0.95 0 0);
     --popover: oklch(0.15 0.003 270 / 94%);
+    --popover-solid: oklch(0.15 0.003 270);
     --popover-foreground: oklch(0.95 0 0);
     --primary: oklch(0.95 0 0);
     --primary-foreground: oklch(0.14 0 0);
@@ -308,6 +311,19 @@ textarea,
 [data-slot="context-menu-sub-content"],
 [data-slot="select-content"] {
   box-shadow: var(--glass-shadow);
+}
+/* Without a picture behind there is no frosting, so they are solid, and the text under them does not show through. */
+html:not([data-wallpaper]) :is(
+  [data-slot="dialog-content"],
+  [data-slot="alert-dialog-content"],
+  [data-slot="popover-content"],
+  [data-slot="dropdown-menu-content"],
+  [data-slot="dropdown-menu-sub-content"],
+  [data-slot="context-menu-content"],
+  [data-slot="context-menu-sub-content"],
+  [data-slot="select-content"]
+) {
+  background-color: var(--popover-solid);
 }
 /* They open on a spring, and close as fast as before. */
 [data-slot="popover-content"][data-state="open"],
